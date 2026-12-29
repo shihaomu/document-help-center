@@ -1,0 +1,30 @@
+# Python & virtualenvs
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Local models & embedding caches (download via scripts/setup_models.py)
+models/
+cache/
+*.gguf
+*.onnx
+*.npy
+
+# Sensitive internal originals / customer data (never commit)
+kb_data/raw/
+kb_data/normalized/project/
+kb_data/corpus/project/
+*.png
+*.jpg
+*.jpeg
+*.pdf
+*.docx
+*.pptx
+*.xlsx
+
+# OS & editor
+.DS_Store
+.vscode/
+.idea/

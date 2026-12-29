@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""
+Run S6-Fast retrieval (Layer A) and optional real local LLM (Layer B) benchmark
+against a provided --kb-dir.
+"""
+import argparse
+import json
+import os
+import statistics
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from ask import S6FastQAApp
+from src.s6_fast_engine import synthesize_s6_fast_extractive_answer
+
+
+def main():
+    parser = argparse.ArgumentParser(description="运行 S6-Fast 本地评测")
+    parser.add_argument("--kb-dir", required=True, help="结构化知识库根目录")
+    parser.add_argument("--test-set", default=None, help="测试集 JSONL 路径（默认 <kb-dir>/evaluation/test_set.jsonl）")
+    parser.add_argument("--model-dir", default="./models")
+    parser.add_argument("--cache-dir", default="./cache")
+    parser.add_argument("--threads", type=int, default=os.cpu_count() or 8)
+    parser.add_argument("--n-gpu-layers", type=int, default=0)
+    parser.add_argument("--with-llm", action="store_true", help="同时运行真实本地 LLM 生成评测（较耗时）")
+    parser.add_argument("--llm-limit", type=int, default=8, help="LLM 评测题目数量上限（默认 8）")
+    args = parser.parse_args()
+
+    test_path = args.test_set or os.path.join(args.kb_dir, "evaluation/test_set.jsonl")
+    with open(test_path, "r", encoding="utf-8") as f:
+        questions = [json.loads(l) for l in f]
+
+    app = S6FastQAApp(
+        kb_dir=args.kb_dir,
+        model_dir=args.model_dir,
+        cache_dir=args.cache_dir,
+        threads=args.threads,
+        n_gpu_layers=args.n_gpu_layers,
+        use_semantic_cache=False,
+    )
+
+    hits, mrrs, ref_ok, false_ref, times = [], [], [], [], []
+    tier_counts = {"fast": 0, "full": 0, "refused": 0}
+    for q in questions:
+        res = app.engine.retrieve(q["question"], top_k=5)
+        times.append(res["retrieval_ms"])
+        tier_counts[res["tier"]] = tier_counts.get(res["tier"], 0) + 1
+        if q.get("answerable", True):
+            false_ref.append(1 if res["refused"] else 0)
+            gdocs = set(q.get("gold_docs", []))
+            hit, rr = 0, 0.0
+            for rank, it in enumerate(res["items"][:5], 1):
+                if set(it.get("doc_ids", [it["doc_id"]])) & gdocs:
+                    hit = 1
+                    if rr == 0.0:
+                        rr = 1.0 / rank
+            hits.append(hit)
+            mrrs.append(rr)
+        else:
+            ref_ok.append(1 if res["refused"] else 0)
+
+    print("=== Layer A Retrieval Summary ===")
+    print(f"Questions: {len(questions)} | Hit@5: {sum(hits)/max(len(hits),1)*100:.2f}% | MRR@5: {sum(mrrs)/max(len(mrrs),1):.4f}")
+    print(f"Refusal Acc: {sum(ref_ok)/max(len(ref_ok),1)*100:.1f}% | False Refusal: {sum(false_ref)/max(len(false_ref),1)*100:.1f}% | P50: {statistics.median(times):.1f} ms")
+    print(f"Tier split: {tier_counts}")
+
+    if args.with_llm:
+        print(f"\n=== Layer B Local LLM Generation (first {args.llm_limit} questions) ===")
+        gen_times = []
+        for q in questions[: args.llm_limit]:
+            out = app.ask(q["question"])
+            if out["gen_ms"] > 0:
+                gen_times.append(out["gen_ms"])
+            print(f"[{q['qid']}] tier={out['tier']} ret={out['retrieval_ms']}ms gen={out['gen_ms']}ms cites={out['citations']}")
+            print("  " + out["answer"].replace("\n", " ")[:120])
+        if gen_times:
+            print(f"Cold LLM P50: {statistics.median(gen_times)/1000:.2f}s")
+
+
+if __name__ == "__main__":
+    main()
