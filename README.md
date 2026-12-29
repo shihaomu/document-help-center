@@ -2,7 +2,7 @@
 
 本仓库提供面向用友 BIP 数智合同（CLM）企业知识库的 **100% 本地化分层问答引擎（S6-Fast）**，基于「**本体知识卡主干（S3）+ 图谱只读侧挂（S4）+ 细粒度分块按需兜底（S2）**」架构，并集成 **Prompt 自适应压缩、Prefix Cache、确定性引用校验、1.5B/3B 分层生成与本地语义缓存**。
 
-> **保密与数据边界说明**：本仓库**仅包含代码与评测报告**，不包含任何内部原始文档（`raw/`）、现网截图或客户项目专属数据（`project/`）。运行前需通过 `--kb-dir` 指向本地的结构化通用知识库目录。
+> **保密与数据边界说明**：本仓库包含代码、评测报告，以及脱敏后的结构化通用知识库 `kb_data/`（知识卡、图谱、分块、本体与评测集）。不包含内部原始文档（`raw/`）、现网截图或客户项目专属数据（`project/`）。`--kb-dir` 默认指向仓库内的 `./kb_data`。
 
 ---
 
@@ -40,6 +40,16 @@
 
 ## 三、快速上手（本地运行）
 
+克隆仓库后即可使用内置的 `./kb_data`，无需再单独准备知识库目录。
+
+```bash
+git clone https://github.com/shihaomu/document-help-center.git
+cd document-help-center
+pip install -r requirements.txt
+python scripts/setup_models.py
+python ask.py
+```
+
 ### 1. 环境准备（Python 3.10+）
 
 ```bash
@@ -56,19 +66,23 @@ pip install -r requirements.txt
 python scripts/setup_models.py
 ```
 
-### 3. 准备结构化知识库目录（`--kb-dir`）
+### 3. 结构化知识库目录（默认 `./kb_data`）
 
-将脱敏后的结构化通用知识库目录放到本地（例如 `./kb_data`），目录需包含以下只读文件：
+仓库已内置脱敏后的结构化通用知识库，`--kb-dir` 默认指向 `./kb_data`。目录包含以下只读文件：
 
 ```text
-<kb_dir>/
+kb_data/
+├── manifest.jsonl
 ├── corpus/knowledge_cards.jsonl
 ├── graph/nodes.jsonl
 ├── graph/edges.jsonl
 ├── graph/conflicts.jsonl
 ├── graph/evidence_map.jsonl
 ├── normalized/chunks.jsonl
-└── ontology/entity_synonyms.json
+├── ontology/entity_synonyms.json
+├── evaluation/test_set.jsonl
+├── evaluation/extra_test_set.jsonl
+└── node-study/数智合同全节点功能与数据流向全景手册.md
 ```
 
 首次运行会自动在 `./cache/` 下生成 `card_embs.npy` 与 `chunk_embs.npy` 向量缓存。
@@ -76,22 +90,22 @@ python scripts/setup_models.py
 ### 4. 单次提问与交互式问答
 
 ```bash
-# 单次提问
-python ask.py --kb-dir /path/to/clm-knowledge --q "合同中心目前汇总了哪些来源的合同数据？"
+# 交互式问答 CLI（默认使用 ./kb_data）
+python ask.py
 
-# 交互式问答 CLI
-python ask.py --kb-dir /path/to/clm-knowledge
+# 单次提问
+python ask.py --q "合同中心目前汇总了哪些来源的合同数据？"
 
 # GPU 加速模式
-python ask.py --kb-dir /path/to/clm-knowledge --n-gpu-layers -1
+python ask.py --n-gpu-layers -1
 ```
 
 ### 5. 运行本地评测
 
 ```bash
-# 仅跑检索评测（Layer A）
-python scripts/run_benchmark.py --kb-dir /path/to/clm-knowledge
+# 仅跑检索评测（Layer A；默认加载 test_set.jsonl + extra_test_set.jsonl）
+python scripts/run_benchmark.py
 
 # 检索 + 本地大模型真实生成评测（Layer A + B）
-python scripts/run_benchmark.py --kb-dir /path/to/clm-knowledge --with-llm --llm-limit 8
+python scripts/run_benchmark.py --with-llm --llm-limit 8
 ```

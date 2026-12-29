@@ -9,15 +9,37 @@ import os
 import statistics
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, REPO_ROOT)
 from ask import S6FastQAApp
 from src.s6_fast_engine import synthesize_s6_fast_extractive_answer
 
 
+def _load_jsonl(path: str) -> list:
+    with open(path, "r", encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def _default_questions(kb_dir: str) -> list:
+    questions = _load_jsonl(os.path.join(kb_dir, "evaluation/test_set.jsonl"))
+    extra_path = os.path.join(kb_dir, "evaluation/extra_test_set.jsonl")
+    if os.path.exists(extra_path):
+        questions.extend(_load_jsonl(extra_path))
+    return questions
+
+
 def main():
     parser = argparse.ArgumentParser(description="运行 S6-Fast 本地评测")
-    parser.add_argument("--kb-dir", required=True, help="结构化知识库根目录")
-    parser.add_argument("--test-set", default=None, help="测试集 JSONL 路径（默认 <kb-dir>/evaluation/test_set.jsonl）")
+    parser.add_argument(
+        "--kb-dir",
+        default=os.path.join(REPO_ROOT, "kb_data"),
+        help="结构化知识库根目录（默认仓库内 ./kb_data）",
+    )
+    parser.add_argument(
+        "--test-set",
+        default=None,
+        help="测试集 JSONL 路径（默认同时加载 <kb-dir>/evaluation/test_set.jsonl 与 extra_test_set.jsonl）",
+    )
     parser.add_argument("--model-dir", default="./models")
     parser.add_argument("--cache-dir", default="./cache")
     parser.add_argument("--threads", type=int, default=os.cpu_count() or 8)
@@ -26,9 +48,7 @@ def main():
     parser.add_argument("--llm-limit", type=int, default=8, help="LLM 评测题目数量上限（默认 8）")
     args = parser.parse_args()
 
-    test_path = args.test_set or os.path.join(args.kb_dir, "evaluation/test_set.jsonl")
-    with open(test_path, "r", encoding="utf-8") as f:
-        questions = [json.loads(l) for l in f]
+    questions = _load_jsonl(args.test_set) if args.test_set else _default_questions(args.kb_dir)
 
     app = S6FastQAApp(
         kb_dir=args.kb_dir,

@@ -186,9 +186,17 @@ def print_result(res: dict):
     print("=" * 60)
 
 
+def _repo_root() -> str:
+    return os.path.dirname(os.path.abspath(__file__))
+
+
 def main():
     parser = argparse.ArgumentParser(description="YonBIP 数智合同 S6-Fast 本地问答 CLI")
-    parser.add_argument("--kb-dir", required=True, help="结构化通用知识库根目录（包含 corpus/ graph/ normalized/ ontology/）")
+    parser.add_argument(
+        "--kb-dir",
+        default=os.path.join(_repo_root(), "kb_data"),
+        help="结构化通用知识库根目录（默认仓库内 ./kb_data，包含 corpus/ graph/ normalized/ ontology/）",
+    )
     parser.add_argument("--q", "--question", dest="question", default=None, help="单次提问模式；省略则进入交互模式")
     parser.add_argument("--model-dir", default="./models", help="本地模型目录（默认 ./models）")
     parser.add_argument("--cache-dir", default="./cache", help="向量与语义缓存目录（默认 ./cache）")
