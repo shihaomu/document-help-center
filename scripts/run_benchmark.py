@@ -12,6 +12,7 @@ import sys
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, REPO_ROOT)
 from ask import S6FastQAApp
+from src.llm_api import load_dotenv, resolve_llm_config
 from src.s6_fast_engine import synthesize_s6_fast_extractive_answer
 
 
@@ -29,6 +30,7 @@ def _default_questions(kb_dir: str) -> list:
 
 
 def main():
+    load_dotenv()
     parser = argparse.ArgumentParser(description="运行 S6-Fast 本地评测")
     parser.add_argument(
         "--kb-dir",
@@ -46,9 +48,25 @@ def main():
     parser.add_argument("--n-gpu-layers", type=int, default=0)
     parser.add_argument("--with-llm", action="store_true", help="同时运行真实本地 LLM 生成评测（较耗时）")
     parser.add_argument("--llm-limit", type=int, default=8, help="LLM 评测题目数量上限（默认 8）")
+    parser.add_argument(
+        "--backend",
+        choices=["auto", "api", "local"],
+        default="auto",
+        help="生成后端：auto / api / local",
+    )
+    parser.add_argument("--base-url", default=None, help="OpenAI 兼容 API Base URL")
+    parser.add_argument("--api-key", default=None, help="API Key；本地 Ollama / 内网 vLLM 可留空")
+    parser.add_argument("--model", default=None, help="API 模型名")
     args = parser.parse_args()
 
     questions = _load_jsonl(args.test_set) if args.test_set else _default_questions(args.kb_dir)
+    cfg = resolve_llm_config(
+        backend=args.backend,
+        base_url=args.base_url,
+        api_key=args.api_key,
+        model=args.model,
+        load_env_file=False,
+    )
 
     app = S6FastQAApp(
         kb_dir=args.kb_dir,
@@ -57,6 +75,10 @@ def main():
         threads=args.threads,
         n_gpu_layers=args.n_gpu_layers,
         use_semantic_cache=False,
+        backend=cfg["backend"],
+        api_base_url=cfg["base_url"],
+        api_key=cfg["api_key"],
+        api_model=cfg["model"],
     )
 
     hits, mrrs, ref_ok, false_ref, times = [], [], [], [], []
@@ -85,10 +107,10 @@ def main():
     print(f"Tier split: {tier_counts}")
 
     if args.with_llm:
-        print(f"\n=== Layer B Local LLM Generation (first {args.llm_limit} questions) ===")
+        print(f"\n=== Layer B LLM Generation backend={cfg['backend']} (first {args.llm_limit} questions) ===")
         gen_times = []
         for q in questions[: args.llm_limit]:
-            out = app.ask(q["question"])
+            out = app.ask(q["question"], stream=False)
             if out["gen_ms"] > 0:
                 gen_times.append(out["gen_ms"])
             print(f"[{q['qid']}] tier={out['tier']} ret={out['retrieval_ms']}ms gen={out['gen_ms']}ms cites={out['citations']}")

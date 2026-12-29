@@ -24,6 +24,9 @@ kb_data/corpus/project/
 *.pptx
 *.xlsx
 
+# Local API secrets
+.env
+
 # OS & editor
 .DS_Store
 .vscode/

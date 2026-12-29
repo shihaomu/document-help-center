@@ -1,6 +1,6 @@
 # 用友 BIP 数智合同（CLM）本地知识问答引擎（S6-Fast）
 
-本仓库提供面向用友 BIP 数智合同（CLM）企业知识库的 **100% 本地化分层问答引擎（S6-Fast）**，基于「**本体知识卡主干（S3）+ 图谱只读侧挂（S4）+ 细粒度分块按需兜底（S2）**」架构，并集成 **Prompt 自适应压缩、Prefix Cache、确定性引用校验、1.5B/3B 分层生成与本地语义缓存**。
+本仓库提供面向用友 BIP 数智合同（CLM）企业知识库的 **分层问答引擎（S6-Fast）**，基于「**本体知识卡主干（S3）+ 图谱只读侧挂（S4）+ 细粒度分块按需兜底（S2）**」架构，并集成 **Prompt 自适应压缩、Prefix Cache、确定性引用校验、本地语义缓存**。生成层支持两种后端：接入任意 **OpenAI 兼容大模型 API**，或继续使用 **1.5B/3B 本地 GGUF**。
 
 > **保密与数据边界说明**：本仓库包含代码、评测报告，以及脱敏后的结构化通用知识库 `kb_data/`（知识卡、图谱、分块、本体与评测集）。不包含内部原始文档（`raw/`）、现网截图或客户项目专属数据（`project/`）。`--kb-dir` 默认指向仓库内的 `./kb_data`。
 
@@ -38,35 +38,81 @@
 
 ---
 
-## 三、快速上手（本地运行）
+## 三、快速上手
 
-克隆仓库后即可使用内置的 `./kb_data`，无需再单独准备知识库目录。
+克隆仓库后即可使用内置的 `./kb_data`，无需再单独准备知识库目录。检索、图谱/冲突侧挂、拒答门控、引用校验与语义缓存对两种生成后端完全共用。
 
 ```bash
 git clone https://github.com/shihaomu/document-help-center.git
 cd document-help-center
-pip install -r requirements.txt
-python scripts/setup_models.py
-python ask.py
-```
-
-### 1. 环境准备（Python 3.10+）
-
-```bash
 python3 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
 ```
 
-> **GPU 加速说明**：若本机有 NVIDIA GPU（CUDA）或 Apple Silicon（Metal），安装对应加速版 `llama-cpp-python` 后，在运行 `ask.py` 时加 `--n-gpu-layers -1`，冷启动整段生成可从纯 CPU 的 ~19s 降至 **1–2 秒内**。
+### 方式一（推荐）：接入大模型 API
 
-### 2. 下载本地模型（仅首次需要，约 3.6 GB）
+适用于 DeepSeek、通义千问 / DashScope、OpenAI、内网 vLLM、本地 Ollama 等任意 OpenAI 兼容接口。此方式**不需要**安装 `llama-cpp-python`，也**不需要**下载 1.5B/3B GGUF。只需下载约 650 MB 的本地检索模型。
 
 ```bash
-python scripts/setup_models.py
+pip install -r requirements.txt
+python scripts/setup_models.py --retrieval-only
 ```
 
-### 3. 结构化知识库目录（默认 `./kb_data`）
+任选一种配置方式（CLI 参数优先于环境变量；若存在 `.env` 会自动加载）：
+
+```bash
+# DeepSeek
+export LLM_BASE_URL=https://api.deepseek.com
+export LLM_API_KEY=sk-xxx
+export LLM_MODEL=deepseek-chat
+
+# 通义千问 / DashScope 兼容模式
+# export LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+# export LLM_API_KEY=sk-xxx
+# export LLM_MODEL=qwen-plus
+
+# OpenAI
+# export LLM_BASE_URL=https://api.openai.com/v1
+# export LLM_API_KEY=sk-xxx
+# export LLM_MODEL=gpt-4o-mini
+
+# 内网 vLLM（API Key 可留空）
+# export LLM_BASE_URL=http://127.0.0.1:8000/v1
+# export LLM_MODEL=Qwen2.5-7B-Instruct
+
+# 本地 Ollama（API Key 可留空）
+# export LLM_BASE_URL=http://127.0.0.1:11434/v1
+# export LLM_MODEL=qwen2.5
+
+python ask.py
+python ask.py --q "合同中心目前汇总了哪些来源的合同数据？"
+```
+
+也可以全部写在命令行：
+
+```bash
+python ask.py --backend api --base-url https://api.deepseek.com --api-key sk-xxx --model deepseek-chat
+python ask.py --backend api --base-url http://127.0.0.1:11434/v1 --model qwen2.5 --q "异常合同节点面向什么角色？"
+```
+
+交互模式下默认开启 SSE 流式输出，首 token 到达后立即打印；生成结束后仍会执行 `citation_guard`，并把最终带引用的答案写入语义缓存。如需关闭流式输出，加 `--no-stream`。
+
+`--backend auto` 为默认值：只要通过 CLI 或环境变量提供了 `base_url` 或 `api_key`，就会走 API；否则回退到本地 GGUF。
+
+### 方式二：纯本地离线运行
+
+完全离线，使用本地 1.5B / 3B GGUF（约 3.8 GB，含检索模型）。需要安装可选依赖 `llama-cpp-python`。
+
+```bash
+pip install -r requirements-local.txt
+python scripts/setup_models.py
+python ask.py --backend local
+python ask.py --backend local --q "合同中心目前汇总了哪些来源的合同数据？"
+```
+
+> **GPU 加速说明**：若本机有 NVIDIA GPU（CUDA）或 Apple Silicon（Metal），安装对应加速版 `llama-cpp-python` 后，在运行 `ask.py --backend local` 时加 `--n-gpu-layers -1`，冷启动整段生成可从纯 CPU 的 ~19s 降至 **1–2 秒内**。
+
+### 结构化知识库目录（默认 `./kb_data`）
 
 仓库已内置脱敏后的结构化通用知识库，`--kb-dir` 默认指向 `./kb_data`。目录包含以下只读文件：
 
@@ -87,25 +133,16 @@ kb_data/
 
 首次运行会自动在 `./cache/` 下生成 `card_embs.npy` 与 `chunk_embs.npy` 向量缓存。
 
-### 4. 单次提问与交互式问答
-
-```bash
-# 交互式问答 CLI（默认使用 ./kb_data）
-python ask.py
-
-# 单次提问
-python ask.py --q "合同中心目前汇总了哪些来源的合同数据？"
-
-# GPU 加速模式
-python ask.py --n-gpu-layers -1
-```
-
-### 5. 运行本地评测
+### 运行评测
 
 ```bash
 # 仅跑检索评测（Layer A；默认加载 test_set.jsonl + extra_test_set.jsonl）
 python scripts/run_benchmark.py
 
-# 检索 + 本地大模型真实生成评测（Layer A + B）
-python scripts/run_benchmark.py --with-llm --llm-limit 8
+# 检索 + API 生成评测
+python scripts/run_benchmark.py --backend api --with-llm --llm-limit 8
+
+# 检索 + 本地 GGUF 生成评测
+python scripts/run_benchmark.py --backend local --with-llm --llm-limit 8
 ```
+

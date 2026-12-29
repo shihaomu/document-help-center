@@ -3,4 +3,9 @@ jieba>=0.42.1
 rank-bm25>=0.2.2
 fastembed>=0.4.0
 huggingface-hub>=0.25.0
-llama-cpp-python>=0.3.0
+
+# llama-cpp-python is OPTIONAL and only needed for --backend local (1.5B/3B GGUF).
+# API users (--backend api / auto with LLM_BASE_URL) can skip it to avoid C++ builds:
+#   pip install -r requirements.txt
+# Local offline GGUF:
+#   pip install -r requirements-local.txt

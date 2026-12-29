@@ -1,20 +1,19 @@
 #!/usr/bin/env python3
 """
-YonBIP CLM S6-Fast Local Q&A CLI
+YonBIP CLM S6-Fast Q&A CLI
 Supports single-question mode (--q "...") and interactive REPL mode.
-100% local execution — zero external LLM API calls.
+Backends: local 1.5B/3B GGUF, or any OpenAI-compatible LLM API.
 """
 import argparse
 import os
 import sys
 import time
-import llama_cpp
-from llama_cpp import Llama
 
 from src.kb_loader import CLMKnowledgeBase
 from src.s6_fast_engine import S6FastEngine, S6_FAST_SYSTEM_PROMPT
 from src.citation_guard import validate_and_fix_citations
 from src.semantic_cache import SemanticQueryCache, compute_kb_fingerprint
+from src.llm_api import OpenAICompatClient, load_dotenv, resolve_llm_config
 
 
 class S6FastQAApp:
@@ -27,6 +26,10 @@ class S6FastQAApp:
         n_gpu_layers: int = 0,
         use_semantic_cache: bool = True,
         cache_threshold: float = 0.96,
+        backend: str = "local",
+        api_base_url: str = "",
+        api_key: str = "",
+        api_model: str = "",
     ):
         self.kb_dir = os.path.abspath(kb_dir)
         self.model_dir = os.path.abspath(model_dir)
@@ -34,6 +37,10 @@ class S6FastQAApp:
         self.threads = threads
         self.n_gpu_layers = n_gpu_layers
         self.use_semantic_cache = use_semantic_cache
+        self.backend = backend
+        self.api_base_url = api_base_url
+        self.api_key = api_key
+        self.api_model = api_model
 
         self.kb = CLMKnowledgeBase(
             kb_dir=self.kb_dir,
@@ -53,8 +60,22 @@ class S6FastQAApp:
         )
         self._llm_fast = None
         self._llm_full = None
+        self._api_client = None
 
-    def _get_llm(self, tier: str) -> Llama:
+    def _get_api_client(self) -> OpenAICompatClient:
+        if self._api_client is None:
+            self._api_client = OpenAICompatClient(
+                base_url=self.api_base_url,
+                api_key=self.api_key,
+                model=self.api_model,
+            )
+        return self._api_client
+
+    def _get_llm(self, tier: str):
+        # Import llama_cpp only for the local GGUF backend.
+        import llama_cpp
+        from llama_cpp import Llama
+
         llm_dir = os.path.join(self.model_dir, "llm")
         if tier == "fast":
             if self._llm_fast is None:
@@ -72,24 +93,53 @@ class S6FastQAApp:
                 if hasattr(llama_cpp, "LlamaRAMCache"):
                     self._llm_fast.set_cache(llama_cpp.LlamaRAMCache(capacity_bytes=256 * 1024 * 1024))
             return self._llm_fast
-        else:
-            if self._llm_full is None:
-                p = os.path.join(llm_dir, "qwen2.5-3b-instruct-q4_k_m.gguf")
-                if not os.path.exists(p):
-                    raise FileNotFoundError(f"Missing 3B model: {p}. Run: python scripts/setup_models.py")
-                self._llm_full = Llama(
-                    model_path=p,
-                    n_ctx=3072,
-                    n_threads=self.threads,
-                    n_batch=512,
-                    n_gpu_layers=self.n_gpu_layers,
-                    verbose=False,
-                )
-                if hasattr(llama_cpp, "LlamaRAMCache"):
-                    self._llm_full.set_cache(llama_cpp.LlamaRAMCache(capacity_bytes=256 * 1024 * 1024))
-            return self._llm_full
 
-    def ask(self, question: str) -> dict:
+        if self._llm_full is None:
+            p = os.path.join(llm_dir, "qwen2.5-3b-instruct-q4_k_m.gguf")
+            if not os.path.exists(p):
+                raise FileNotFoundError(f"Missing 3B model: {p}. Run: python scripts/setup_models.py")
+            self._llm_full = Llama(
+                model_path=p,
+                n_ctx=3072,
+                n_threads=self.threads,
+                n_batch=512,
+                n_gpu_layers=self.n_gpu_layers,
+                verbose=False,
+            )
+            if hasattr(llama_cpp, "LlamaRAMCache"):
+                self._llm_full.set_cache(llama_cpp.LlamaRAMCache(capacity_bytes=256 * 1024 * 1024))
+        return self._llm_full
+
+    def _generate(
+        self,
+        messages: list[dict],
+        tier: str,
+        stream: bool = False,
+        on_token=None,
+    ) -> dict:
+        if self.backend == "api":
+            return self._get_api_client().chat(
+                messages=messages,
+                max_tokens=220,
+                temperature=0.0,
+                stream=stream,
+                on_token=on_token,
+            )
+
+        llm = self._get_llm(tier)
+        out = llm.create_chat_completion(
+            messages=messages,
+            max_tokens=220,
+            temperature=0.0,
+        )
+        raw_answer = out["choices"][0]["message"]["content"].strip()
+        return {
+            "content": raw_answer,
+            "usage": out.get("usage") or {},
+            "raw": out,
+        }
+
+    def ask(self, question: str, stream: bool = False, on_token=None) -> dict:
         t0 = time.perf_counter()
 
         # 1) Semantic Cache check
@@ -105,9 +155,12 @@ class S6FastQAApp:
                     "cached_from_tier": payload.get("tier"),
                     "cache_similarity": hit["cache_similarity"],
                     "refused": payload.get("refused", False),
+                    "backend": self.backend,
                     "retrieval_ms": 0.0,
                     "gen_ms": 0.0,
                     "total_ms": round((time.perf_counter() - t0) * 1000.0, 2),
+                    "streamed": False,
+                    "guard_rewritten": False,
                 }
 
         # 2) Layered S6-Fast retrieval
@@ -119,38 +172,46 @@ class S6FastQAApp:
                 "citations": [],
                 "tier": "refused",
                 "refused": True,
+                "backend": self.backend,
                 "retrieval_ms": round(res["retrieval_ms"], 1),
                 "gen_ms": 0.0,
                 "total_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "streamed": False,
+                "guard_rewritten": False,
             }
         else:
             t_gen = time.perf_counter()
             ctx, valid_ids, primary_ids = self.engine.build_compressed_context(res)
             user_msg = f"【检索证据】\n{ctx}\n\n【用户问题】\n{question}\n\n请严格基于上述证据作答："
-            llm = self._get_llm(res["tier"])
-            out = llm.create_chat_completion(
+            use_stream = bool(stream and self.backend == "api")
+            out = self._generate(
                 messages=[
                     {"role": "system", "content": S6_FAST_SYSTEM_PROMPT},
                     {"role": "user", "content": user_msg},
                 ],
-                max_tokens=220,
-                temperature=0.0,
+                tier=res["tier"],
+                stream=use_stream,
+                on_token=on_token if use_stream else None,
             )
-            raw_answer = out["choices"][0]["message"]["content"].strip()
+            raw_answer = (out.get("content") or "").strip()
             guard = validate_and_fix_citations(raw_answer, valid_ids, primary_ids, force_refusal=False)
             gen_ms = (time.perf_counter() - t_gen) * 1000.0
             result = {
                 "answer": guard["answer"],
                 "citations": guard["final_cites"],
-                "tier": res["tier"],
+                "tier": "api" if self.backend == "api" else res["tier"],
                 "tier_reasons": res["tier_reasons"],
                 "s2_triggered": res["s2_triggered"],
                 "conflicts": [c["conflict_id"] for c in res["conflicts"]],
-                "prompt_tokens": out.get("usage", {}).get("prompt_tokens", 0),
+                "prompt_tokens": (out.get("usage") or {}).get("prompt_tokens", 0),
                 "refused": False,
+                "backend": self.backend,
                 "retrieval_ms": round(res["retrieval_ms"], 1),
                 "gen_ms": round(gen_ms, 1),
                 "total_ms": round((time.perf_counter() - t0) * 1000.0, 1),
+                "streamed": use_stream,
+                "guard_rewritten": guard["answer"] != raw_answer,
+                "raw_answer": raw_answer,
             }
 
         if self.sem_cache is not None:
@@ -169,10 +230,16 @@ class S6FastQAApp:
 
 
 def print_result(res: dict):
+    streamed = bool(res.get("streamed"))
     print("\n" + "=" * 60)
-    print(res["answer"])
+    if streamed and res.get("guard_rewritten"):
+        print("[引用校验后]")
+        print(res["answer"])
+    elif not streamed:
+        print(res["answer"])
     print("-" * 60)
     meta = [
+        f"后端={res.get('backend', 'local')}",
         f"层级={res['tier']}",
         f"总耗时={res['total_ms']}ms",
         f"检索={res['retrieval_ms']}ms",
@@ -190,8 +257,14 @@ def _repo_root() -> str:
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def _print_stream_token(token: str):
+    sys.stdout.write(token)
+    sys.stdout.flush()
+
+
 def main():
-    parser = argparse.ArgumentParser(description="YonBIP 数智合同 S6-Fast 本地问答 CLI")
+    load_dotenv()
+    parser = argparse.ArgumentParser(description="YonBIP 数智合同 S6-Fast 问答 CLI")
     parser.add_argument(
         "--kb-dir",
         default=os.path.join(_repo_root(), "kb_data"),
@@ -203,7 +276,25 @@ def main():
     parser.add_argument("--threads", type=int, default=os.cpu_count() or 8, help="CPU 线程数")
     parser.add_argument("--n-gpu-layers", type=int, default=0, help="GPU 卸载层数（纯 CPU 填 0，有 GPU 建议填 -1）")
     parser.add_argument("--no-cache", action="store_true", help="禁用语义查询缓存")
+    parser.add_argument(
+        "--backend",
+        choices=["auto", "api", "local"],
+        default="auto",
+        help="生成后端：auto（默认，有 API 配置则走 API，否则本地 GGUF）/ api / local",
+    )
+    parser.add_argument("--base-url", default=None, help="OpenAI 兼容 API Base URL，例如 https://api.deepseek.com 或 http://127.0.0.1:11434/v1")
+    parser.add_argument("--api-key", default=None, help="API Key；本地 Ollama / 内网 vLLM 可留空")
+    parser.add_argument("--model", default=None, help="API 模型名，例如 deepseek-chat / qwen-plus / gpt-4o-mini")
+    parser.add_argument("--no-stream", action="store_true", help="API 模式下关闭 SSE 流式输出")
     args = parser.parse_args()
+
+    cfg = resolve_llm_config(
+        backend=args.backend,
+        base_url=args.base_url,
+        api_key=args.api_key,
+        model=args.model,
+        load_env_file=False,
+    )
 
     app = S6FastQAApp(
         kb_dir=args.kb_dir,
@@ -212,14 +303,23 @@ def main():
         threads=args.threads,
         n_gpu_layers=args.n_gpu_layers,
         use_semantic_cache=not args.no_cache,
+        backend=cfg["backend"],
+        api_base_url=cfg["base_url"],
+        api_key=cfg["api_key"],
+        api_model=cfg["model"],
     )
 
+    stream = (cfg["backend"] == "api") and (not args.no_stream)
+
     if args.question:
-        res = app.ask(args.question)
+        if stream:
+            print()
+        res = app.ask(args.question, stream=stream, on_token=_print_stream_token if stream else None)
         print_result(res)
         return
 
-    print("用友 BIP 数智合同（CLM）S6-Fast 本地问答助手已就绪。输入问题回车即可，输入 exit 退出。")
+    mode = "API" if cfg["backend"] == "api" else "本地 GGUF"
+    print(f"用友 BIP 数智合同（CLM）S6-Fast 问答助手已就绪（后端={mode}）。输入问题回车即可，输入 exit 退出。")
     while True:
         try:
             q = input("\n问题> ").strip()
@@ -229,7 +329,9 @@ def main():
         if not q or q.lower() in {"exit", "quit", "q"}:
             print("已退出。")
             break
-        res = app.ask(q)
+        if stream:
+            print()
+        res = app.ask(q, stream=stream, on_token=_print_stream_token if stream else None)
         print_result(res)
 
 
