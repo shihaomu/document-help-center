@@ -1,0 +1,112 @@
+{
+  "alignment_rules": [
+    {
+      "canonical_id": "FEAT:HC:HC-003",
+      "canonical_name": "合同中心",
+      "aliases": [
+        "合同中心(ContractCenter)",
+        "CLM合同中心",
+        "合同综合查询"
+      ],
+      "note": "财务云->数智合同->合同中心->合同中心"
+    },
+    {
+      "canonical_id": "FEAT:HC:HC-007",
+      "canonical_name": "合同属性配置",
+      "aliases": [
+        "合同配置",
+        "CLM合同配置"
+      ],
+      "note": "帮助中心标题为合同配置，菜单路径为合同属性配置(CLMContractConfiguration)"
+    },
+    {
+      "canonical_id": "FEAT:HC:HC-006",
+      "canonical_name": "合同变更类别",
+      "aliases": [
+        "合同变更类型"
+      ],
+      "note": "帮助中心目录名为合同变更类别，文档标题为合同变更类型"
+    },
+    {
+      "canonical_id": "FEAT:HC:HC-013",
+      "canonical_name": "合同审查分类",
+      "aliases": [
+        "合同审核分类"
+      ],
+      "note": "帮助中心目录名为合同审查分类，文档标题为合同审核分类"
+    },
+    {
+      "canonical_id": "FEAT:HC:HC-014",
+      "canonical_name": "合同审查方案",
+      "aliases": [
+        "合同审核方案"
+      ],
+      "note": "帮助中心目录名为合同审查方案，文档标题为合同审核方案"
+    },
+    {
+      "canonical_id": "FEAT:HC:HC-015",
+      "canonical_name": "合同审查项",
+      "aliases": [
+        "合同审核项"
+      ],
+      "note": "帮助中心目录名为合同审查项，文档标题为合同审核项"
+    },
+    {
+      "canonical_id": "FEAT:HC:HC-031",
+      "canonical_name": "合同审批",
+      "aliases": [
+        "审批中心-合同审批"
+      ],
+      "note": "数智合同->合同缔约中心->合同审批"
+    },
+    {
+      "canonical_id": "FEAT:HC:HC-034",
+      "canonical_name": "我的签署",
+      "aliases": [
+        "合同签署(我的签署)"
+      ],
+      "note": "帮助中心文档标题为合同签署，目录为我的签署"
+    },
+    {
+      "canonical_id": "FEAT:HC:HC-047",
+      "canonical_name": "签署管理",
+      "aliases": [
+        "合同签署(签署管理)"
+      ],
+      "note": "帮助中心文档标题为合同签署，目录为通用合同缔约/签署管理"
+    },
+    {
+      "canonical_id": "FEAT:MENU:FinanceContractLedger",
+      "canonical_name": "财务合同台账(费控云/财务会计)",
+      "aliases": [
+        "合同台账(FKHT)",
+        "费控合同台账",
+        "合同查询(财务会计)",
+        "收入合同/支出合同(原名)"
+      ],
+      "note": "帮助中心 HC-044 明确说明财务合同台账（原：收入合同、支出合同），系统实测证实费控云与财务会计合同查询指向同一 FKHT 台账"
+    }
+  ],
+  "do_not_merge": [
+    {
+      "entity_a": "FEAT:HC:HC-003 (数智合同/合同中心)",
+      "entity_b": "FEAT:MENU:FinanceContractLedger (费控云&财务会计/合同台账 FKHT)",
+      "reason": "帮助中心二级目录 ContractTZ 曾命名为合同台账，但其下属合同中心是业财法统一查询视图；费控云/财务会计的合同台账承载 FKHT 支出/付款计划与财务履约，两者写入条件与业务含义完全不同，禁止合并。"
+    },
+    {
+      "entity_a": "FEAT:HC:HC-034 (我的签署)",
+      "entity_b": "FEAT:HC:HC-047 (签署管理)",
+      "reason": "两篇帮助中心文档标题均为合同签署，但我的签署面向个人待签/已签任务，签署管理面向管理员查看电子签全量状态，禁止合并。"
+    },
+    {
+      "entity_a": "FEAT:HC:HC-044 (我的合同)",
+      "entity_b": "FEAT:HC:HC-045 (合同管理)",
+      "reason": "我的合同面向创建人/承办人本人维度；合同管理面向管理员全量视图并受合同信息对象数据权限控制，禁止合并。"
+    },
+    {
+      "entity_a": "FEAT:HC:HC-028 (我的变更)",
+      "entity_b": "FEAT:HC:HC-026 (合同变更)",
+      "reason": "我的变更仅管理本人为创建人/承办人的变更单；合同变更为通用合同变更全量视图，禁止合并。"
+    }
+  ]
+}

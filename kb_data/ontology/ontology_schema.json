@@ -1,0 +1,307 @@
+{
+  "ontology_id": "yonbip-clm-ontology-v1.0",
+  "product": "YonBIP",
+  "module": "CLM (数智合同)",
+  "version": "1.0.0-pilot",
+  "created_at": "2026-12-29T06:46:38.144340+00:00",
+  "grounding_principle": "所有类、属性、关系和约束均来自已采集的帮助中心文档、OneDrive 场景方案/培训手册及系统实测记录；禁止仅凭常识将候选对象当成真实产品功能。",
+  "classes": [
+    {
+      "class_id": "BusinessObject",
+      "name_zh": "业务对象",
+      "id_prefix": "BO:",
+      "description": "数智合同全生命周期中被创建、审批、签署、履约、变更或查询的核心业务实体。",
+      "required_attributes": [
+        "entity_id",
+        "name",
+        "class_id",
+        "product",
+        "module",
+        "evidence_ids"
+      ],
+      "optional_attributes": [
+        "doc_type_code",
+        "numbering_prefix",
+        "lifecycle_states",
+        "synonyms",
+        "version"
+      ],
+      "constraints": [
+        "必须至少关联一条原始文档或系统实测证据 ID"
+      ]
+    },
+    {
+      "class_id": "BusinessScenario",
+      "name_zh": "业务场景",
+      "id_prefix": "SCEN:",
+      "description": "合同全生命周期中的端到端业务场景（如 CLM-01 合同缔约、CLM-02 合同履约、CLM-03 合同数据查询与分析）。",
+      "required_attributes": [
+        "entity_id",
+        "name",
+        "class_id",
+        "lifecycle_stage",
+        "evidence_ids"
+      ],
+      "optional_attributes": [
+        "scenario_code",
+        "version",
+        "synonyms"
+      ],
+      "constraints": [
+        "lifecycle_stage 必须属于 {合同准备, 合同缔约, 合同履约, 查询与分析}"
+      ]
+    },
+    {
+      "class_id": "SystemFeature",
+      "name_zh": "系统功能",
+      "id_prefix": "FEAT:",
+      "description": "YonBIP 数智合同及上下游云服务的模块、菜单、功能节点、按钮与关键字段。",
+      "required_attributes": [
+        "entity_id",
+        "name",
+        "class_id",
+        "feature_kind",
+        "evidence_ids"
+      ],
+      "optional_attributes": [
+        "menu_code",
+        "menu_path",
+        "domain",
+        "permission_object",
+        "synonyms",
+        "version"
+      ],
+      "constraints": [
+        "feature_kind 必须属于 {module, menu, button, field, report}",
+        "同名不同业务域菜单不得合并（如 数智合同-合同中心 vs 费控/财务会计-合同台账）"
+      ]
+    },
+    {
+      "class_id": "BusinessRule",
+      "name_zh": "业务规则",
+      "id_prefix": "RULE:",
+      "description": "约束菜单操作、字段显隐、状态流转、编号生成、数据权限和跨模块推送的规则。",
+      "required_attributes": [
+        "entity_id",
+        "name",
+        "class_id",
+        "rule_type",
+        "statement",
+        "evidence_ids"
+      ],
+      "optional_attributes": [
+        "conditions",
+        "exceptions",
+        "config_menu",
+        "version",
+        "review_status"
+      ],
+      "constraints": [
+        "rule_type 必须属于 {precondition, validation, calculation, state_transition, exception, permission, integration}"
+      ]
+    },
+    {
+      "class_id": "Process",
+      "name_zh": "流程与状态",
+      "id_prefix": "PROC:",
+      "description": "业务流程、流程节点、操作步骤以及合同/单据状态值。",
+      "required_attributes": [
+        "entity_id",
+        "name",
+        "class_id",
+        "process_kind",
+        "evidence_ids"
+      ],
+      "optional_attributes": [
+        "inputs",
+        "outputs",
+        "sequence_order",
+        "synonyms"
+      ],
+      "constraints": [
+        "process_kind 必须属于 {workflow, step, state}"
+      ]
+    },
+    {
+      "class_id": "UserRole",
+      "name_zh": "用户角色",
+      "id_prefix": "ROLE:",
+      "description": "在数智合同中承担起草、审批、签署、变更、台账管理或配置职责的角色。",
+      "required_attributes": [
+        "entity_id",
+        "name",
+        "class_id",
+        "evidence_ids"
+      ],
+      "optional_attributes": [
+        "responsibilities",
+        "synonyms"
+      ],
+      "constraints": []
+    },
+    {
+      "class_id": "KnowledgeEvidence",
+      "name_zh": "知识证据",
+      "id_prefix": "EV:",
+      "description": "可追溯至原始文档、章节/幻灯片页码、版本及系统实测记录的最小证据引用。",
+      "required_attributes": [
+        "evidence_id",
+        "doc_id",
+        "chunk_id",
+        "source",
+        "evidence_type",
+        "location",
+        "version"
+      ],
+      "optional_attributes": [
+        "original_url",
+        "permission_scope"
+      ],
+      "constraints": [
+        "evidence_type 必须属于 {document, system_observation}"
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "predicate": "MANAGES",
+      "name_zh": "管理",
+      "domain": [
+        "SystemFeature"
+      ],
+      "range": [
+        "BusinessObject"
+      ],
+      "description": "菜单/模块管理业务对象"
+    },
+    {
+      "predicate": "OPERATES_ON",
+      "name_zh": "操作",
+      "domain": [
+        "SystemFeature"
+      ],
+      "range": [
+        "BusinessObject"
+      ],
+      "description": "功能/按钮操作业务对象"
+    },
+    {
+      "predicate": "DEPENDS_ON",
+      "name_zh": "依赖前置条件",
+      "domain": [
+        "SystemFeature",
+        "Process"
+      ],
+      "range": [
+        "BusinessRule",
+        "Process",
+        "SystemFeature"
+      ],
+      "description": "操作或节点依赖前置条件/配置/权限"
+    },
+    {
+      "predicate": "PRODUCES",
+      "name_zh": "产生数据",
+      "domain": [
+        "SystemFeature",
+        "Process"
+      ],
+      "range": [
+        "BusinessObject"
+      ],
+      "description": "操作产生新单据、编号或记录"
+    },
+    {
+      "predicate": "FLOWS_TO",
+      "name_zh": "数据流向下游菜单",
+      "domain": [
+        "SystemFeature",
+        "BusinessObject"
+      ],
+      "range": [
+        "SystemFeature",
+        "BusinessObject"
+      ],
+      "description": "数据从一个菜单/对象流向下游菜单/对象"
+    },
+    {
+      "predicate": "TRIGGERS_STATE",
+      "name_zh": "触发状态变化",
+      "domain": [
+        "SystemFeature",
+        "Process"
+      ],
+      "range": [
+        "Process"
+      ],
+      "description": "操作触发业务对象状态跃迁"
+    },
+    {
+      "predicate": "HAS_PERMISSION",
+      "name_zh": "拥有操作权限",
+      "domain": [
+        "UserRole"
+      ],
+      "range": [
+        "SystemFeature"
+      ],
+      "description": "角色拥有菜单或按钮操作权限"
+    },
+    {
+      "predicate": "CONSTRAINS",
+      "name_zh": "约束操作",
+      "domain": [
+        "BusinessRule"
+      ],
+      "range": [
+        "SystemFeature",
+        "Process",
+        "BusinessObject"
+      ],
+      "description": "业务规则约束操作、字段或状态流转"
+    },
+    {
+      "predicate": "PART_OF",
+      "name_zh": "属于",
+      "domain": [
+        "SystemFeature",
+        "Process",
+        "BusinessScenario"
+      ],
+      "range": [
+        "SystemFeature",
+        "BusinessScenario",
+        "Process"
+      ],
+      "description": "菜单归属模块或步骤归属流程"
+    },
+    {
+      "predicate": "CONFIGURES",
+      "name_zh": "配置控制",
+      "domain": [
+        "SystemFeature"
+      ],
+      "range": [
+        "BusinessRule",
+        "SystemFeature"
+      ],
+      "description": "基础准备/配置节点控制下游业务行为"
+    },
+    {
+      "predicate": "SUPPORTED_BY",
+      "name_zh": "由原始证据支持",
+      "domain": [
+        "BusinessObject",
+        "BusinessScenario",
+        "SystemFeature",
+        "BusinessRule",
+        "Process",
+        "UserRole"
+      ],
+      "range": [
+        "KnowledgeEvidence"
+      ],
+      "description": "知识事实与原始证据的追溯关系"
+    }
+  ]
+}
