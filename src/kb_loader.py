@@ -1,10 +1,14 @@
 import json
+import hashlib
+from pathlib import Path
+import tempfile
 import os
 import re
 from collections import defaultdict
 import jieba
 import numpy as np
 from rank_bm25 import BM25Okapi
+from src.atomic_rules import corpus, read_chunks
 from fastembed import TextEmbedding
 from fastembed.rerank.cross_encoder import TextCrossEncoder
 
@@ -60,6 +64,18 @@ def _l2_normalize(mat: np.ndarray) -> np.ndarray:
     return (mat / norms).astype(np.float32)
 
 
+def conflict_index(conflicts):
+    index = defaultdict(list)
+    for conflict in conflicts:
+        keys = set(conflict.get("entities", [])) | set(conflict.get("entity_ids", []))
+        for key in sorted(keys):
+            index[key].append(conflict)
+    return index
+
+
+EMBED_MODEL = "BAAI/bge-small-zh-v1.5"
+
+
 class CLMKnowledgeBase:
     """
     Read-only loader for structured general CLM knowledge base JSONL files.
@@ -84,18 +100,10 @@ class CLMKnowledgeBase:
         os.makedirs(self.model_cache_dir, exist_ok=True)
 
         # Load structured general JSONL files (read-only)
-        self.chunks = []
-        self.chunk_by_id = {}
-        with open(os.path.join(self.kb_dir, "normalized/chunks.jsonl"), "r", encoding="utf-8") as f:
-            for line in f:
-                c = json.loads(line)
-                self.chunk_by_id[c["chunk_id"]] = c
-                if c.get("retrieval_usable", True):
-                    self.chunks.append(c)
+        self.chunk_by_id = read_chunks(Path(self.kb_dir))
+        self.chunks = [c for c in self.chunk_by_id.values() if c.get("retrieval_usable", True)]
         self.chunk_id_to_usable_idx = {c["chunk_id"]: i for i, c in enumerate(self.chunks)}
-
-        with open(os.path.join(self.kb_dir, "corpus/knowledge_cards.jsonl"), "r", encoding="utf-8") as f:
-            self.cards = [json.loads(l) for l in f]
+        self.cards = corpus(Path(self.kb_dir), "knowledge_cards.jsonl")
         self.card_id_to_idx = {c["card_id"]: i for i, c in enumerate(self.cards)}
 
         with open(os.path.join(self.kb_dir, "graph/nodes.jsonl"), "r", encoding="utf-8") as f:
@@ -108,6 +116,15 @@ class CLMKnowledgeBase:
         with open(os.path.join(self.kb_dir, "graph/conflicts.jsonl"), "r", encoding="utf-8") as f:
             self.conflicts = [json.loads(l) for l in f]
         self.conflict_by_id = {c["conflict_id"]: c for c in self.conflicts}
+
+        topics_path = Path(self.kb_dir) / "ontology/conflict_topics.json"
+        if topics_path.exists():
+            topics = json.loads(topics_path.read_text(encoding="utf-8"))
+            for cid, groups in topics.items():
+                if not groups or not all(group and all(isinstance(term, str) and term.strip()
+                                                       for term in group) for group in groups):
+                    raise ValueError(f"无效的冲突检索词 {cid}")
+                self.conflict_by_id[cid]["topic_terms"] = groups
 
         self.ev_map = {}
         ev_path = os.path.join(self.kb_dir, "graph/evidence_map.jsonl")
@@ -134,10 +151,7 @@ class CLMKnowledgeBase:
             self.out_edges[e["subject"]].append(e)
             self.in_edges[e["object"]].append(e)
 
-        self.entity_to_conflicts = defaultdict(list)
-        for cf in self.conflicts:
-            for eid in cf.get("entity_ids", []):
-                self.entity_to_conflicts[eid].append(cf)
+        self.entity_to_conflicts = conflict_index(self.conflicts)
 
         # BM25 indexes
         self.card_bm25 = BM25Okapi([
@@ -150,7 +164,7 @@ class CLMKnowledgeBase:
         ])
 
         # Local ONNX Embedding & Reranker
-        self.embedder = TextEmbedding("BAAI/bge-small-zh-v1.5", cache_dir=self.model_cache_dir, threads=threads)
+        self.embedder = TextEmbedding(EMBED_MODEL, cache_dir=self.model_cache_dir, threads=threads)
         self.reranker = TextCrossEncoder("BAAI/bge-reranker-v2-m3-int8", cache_dir=self.model_cache_dir, threads=threads)
 
         # Load or auto-build vector caches
@@ -164,13 +178,21 @@ class CLMKnowledgeBase:
         )
 
     def _load_or_build_embs(self, npy_path: str, texts: list[str]) -> np.ndarray:
-        if os.path.exists(npy_path):
-            arr = np.load(npy_path)
-            if arr.shape[0] == len(texts):
-                return _l2_normalize(arr)
-        vecs = np.asarray(list(self.embedder.embed(texts, batch_size=64)), dtype=np.float32)
-        vecs = _l2_normalize(vecs)
-        np.save(npy_path, vecs)
+        # Content-address the ordered input, including the model. Reordering IDs
+        # or editing one string must not return the previous row's embedding.
+        digest = hashlib.sha256(json.dumps([EMBED_MODEL, texts], ensure_ascii=False).encode()).hexdigest()
+        path = Path(npy_path).with_suffix("." + digest + ".npy")
+        if path.exists():
+            try:
+                arr = np.load(path, allow_pickle=False)
+                if arr.ndim == 2 and len(arr) == len(texts) and np.isfinite(arr).all():
+                    return _l2_normalize(arr)
+            except (OSError, ValueError, EOFError):
+                pass
+        vecs = _l2_normalize(np.asarray(list(self.embedder.embed(texts, batch_size=32)), dtype=np.float32))
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+            np.save(f, vecs)
+        os.replace(f.name, path)
         return vecs
 
     def embed_query(self, query: str) -> np.ndarray:
@@ -207,6 +229,8 @@ class CLMKnowledgeBase:
             "doc_id": doc_ids[0] if doc_ids else c["card_id"], "doc_ids": doc_ids,
             "title": c.get("title", ""), "section": c.get("card_type", ""),
             "text": c.get("title", "") + "\n" + c.get("content", ""),
+            "unverified": any(e not in self.ev_map or self.ev_map[e]["chunk_id"] not in self.chunk_id_to_usable_idx
+                              for e in c.get("evidence_ids", [])),
             "entity_ids": c.get("entity_ids", []), "evidence_ids": c.get("evidence_ids", []),
             "score": float(score), "via": via,
         }

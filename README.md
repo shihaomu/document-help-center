@@ -1,148 +1,82 @@
-# 用友 BIP 数智合同（CLM）本地知识问答引擎（S6-Fast）
+# 用友 BIP 数智合同 · 规则问答与分层检索
 
-本仓库提供面向用友 BIP 数智合同（CLM）企业知识库的 **分层问答引擎（S6-Fast）**，基于「**本体知识卡主干（S3）+ 图谱只读侧挂（S4）+ 细粒度分块按需兜底（S2）**」架构，并集成 **Prompt 自适应压缩、Prefix Cache、确定性引用校验、本地语义缓存**。生成层支持两种后端：接入任意 **OpenAI 兼容大模型 API**，或继续使用 **1.5B/3B 本地 GGUF**。
+系统先检查用户给出的业务条件。能够由规则回答时，直接返回结论、来源和摘句。没有对应规则时，完整问答入口继续使用 S6-Fast 的知识卡、图谱和原始分块。
 
-> **保密与数据边界说明**：本仓库包含代码、评测报告，以及脱敏后的结构化通用知识库 `kb_data/`（知识卡、图谱、分块、本体与评测集）。不包含内部原始文档（`raw/`）、现网截图或客户项目专属数据（`project/`）。`--kb-dir` 默认指向仓库内的 `./kb_data`。
+公开版本包含 20 条附原文的规则，覆盖电子签转签、变更锁定、用印申请、回传确认、导出、配置、状态调整等场景。对合同水印范围和财务台账版本号两个存在分歧的问题，保留差异或标出待验证。
 
----
+## 立即试用
 
-## 一、架构与 S6-Fast 优化亮点
+使用 Python 3.10 或更高版本。在项目目录运行以下命令，无需网络、向量模型或 API Key。macOS 也可双击「启动规则问答.command」。
 
-1. **三层检索与唯一拒答门控**
-   - **主干（S3 知识卡+本体）**：BM25 + `bge-small-zh-v1.5` RRF 融合后取 **Top-6** 经 `bge-reranker-v2-m3-int8` 重排，并独占主拒答门控（守住 100% 不可答拒答与 0% 误拒答）。
-   - **侧挂（S4 图谱只读增强）**：按问题词重叠度剪枝保留 **Top-3** 相关 1 跳关系边 + 相关 `conflicts.jsonl` 保留冲突与 `pending` 待验证标记。
-   - **兜底（S2 细粒度分块）**：仅在低置信度、报错码/回调事件或字段/排查类问题时按需触发 Top-2 原始分块，绝不挤占主干知识卡排序。
-2. **低耗时优化（纯 CPU 冷启动 P50 降幅 43.1%，热缓存 4.1 ms）**
-   - **自适应上下文压缩 + Prefix Cache**：平均 Prompt Token 压缩约 **40%**，并开启 `llama.cpp` `LlamaRAMCache` 复用系统提示词 KV。
-   - **确定性引用校验（`src/citation_guard.py`）**：自动清除未检索到的幻觉引用 ID，并在模型漏标方括号时补全已检索主干来源，引用忠实度达 **100%**。
-   - **1.5B / 3B 分层生成**：高置信单点功能/菜单/规则题走 `Qwen2.5-1.5B-Instruct`，跨菜单流向/冲突/故障排查题走 `Qwen2.5-3B-Instruct`。
-   - **本地语义缓存（`src/semantic_cache.py`）**：基于归一化向量（`cosine >= 0.96`）与知识库内容指纹 `kb_hash` 做本地缓存，重复/高频问题 **< 10 ms** 返回。
+~~~bash
+python3 rules_cli.py --evidence "企业签的待办批量转给两个人可以吗？"
+python3 rules_cli.py --evidence "线下签署关闭用印申请，开启回传确认，怎么操作？"
+python3 rules_cli.py --json "合同正在变更，可以终止吗？"
+python3 rules_cli.py --check
+~~~
 
----
+第一题会指出批量任务必须转给同一个人，并定位到 OD-035 第 29 页。第二题分别判断两个开关，关闭用印申请允许直接回传，开启回传确认仍要求人工确认。第三题返回规则编号、识别到的事实、业务结论和原文。
 
-## 二、S1–S6-Fast 基准评测对比总览
+| 输入情况 | 输出行为 |
+| --- | --- |
+| 条件充分 | 返回命中的业务规则及来源 |
+| 缺少开关状态 | 并列说明不同设置的结果，提示核对配置 |
+| 存在阻断条件 | 指出限制和原因。未发现阻断不等于有权限执行 |
+| 指定版本缺少依据 | 返回 unverified，避免跨版本外推 |
+| 文档与实测存在分歧 | 同时保留两方依据或明确待验证 |
+| 仅有本机 FAQ 摘要 | 标记原文待核，只引用卡片。规则 CLI 的 --strict 会拒绝这类结论 |
+| 没有对应规则 | 规则 CLI 提示未命中。完整入口继续检索 |
 
-在同一冻结知识库（156 张通用知识卡 / 169 节点 / 182 边 / 14 冲突 / 3,064 有效分块，30 题检索集 + 8 题纯 CPU 本地 LLM 真实问答）上的对比结果：
+## 在本机运行完整问答
 
-| 方案 | 30 题 Hit@5 | MRR@5 | Cit@3 | 30 题拒答 / 误拒答 | 30 题检索 P50 | 8 题 LLM 要点覆盖 | LLM 引用忠实度 | LLM 冲突保留 | 纯 CPU 冷启动 LLM P50 | 热缓存 P50 |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| S1. 纯向量分块 RAG | 76.92% | 0.555 | 34.62% | 75% / 0% | 15.9 ms | 42.9% | - | 0.0% | 12.70 s | - |
-| S2. 混合+重排分块 RAG | 92.31% | 0.769 | 44.87% | 50% / 0% | 1,980 ms | 57.1% | - | 0.0% | 15.20 s | - |
-| S3. 知识卡+本体 RAG | 100.00% | 0.981 | 79.49% | 100% / 0% | 1,642 ms | 75.0% | 42.9% | 50.0% | 24.09 s | - |
-| S4. GraphRAG | 92.31% | 0.835 | 61.54% | 100% / 19.2% | 1,760 ms | 71.4% | - | 50.0% | 24.40 s | - |
-| S5. 路由混池混合 RAG | 100.00% | 0.942 | 78.21% | 75% / 0% | 2,070 ms | 66.4% | 57.1% | 50.0% | 22.04 s | - |
-| S6. 分层（S3+S4+S2） | 100.00% | 0.981 | 79.49% | 100% / 0% | 1,554 ms | 80.71% | 71.43% | 100.0% | 34.57 s | - |
-| **S6-Fast（本仓库）** | **100.00%** | **0.981** | **83.33%** | **100% / 0%** | **1,155 ms** | **87.86%** | **100.00%** | **100.0%** | **19.68 s**（1.5B 层 **14.78 s**） | **4.09 ms** |
+首次安装需要取得依赖和检索模型。已有环境可复用原有 Python 和 --model-dir。
 
-完整逐题对比见 `reports/s6_fast_report.md`、`reports/s6_vs_s3_s5_report.md` 与 `reports/qa_benchmark_report.md`。
-
----
-
-## 三、快速上手
-
-克隆仓库后即可使用内置的 `./kb_data`，无需再单独准备知识库目录。检索、图谱/冲突侧挂、拒答门控、引用校验与语义缓存对两种生成后端完全共用。
-
-```bash
-git clone https://github.com/shihaomu/document-help-center.git
-cd document-help-center
+~~~bash
 python3 -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-```
-
-### 方式一（推荐）：接入大模型 API
-
-适用于 DeepSeek、通义千问 / DashScope、OpenAI、内网 vLLM、本地 Ollama 等任意 OpenAI 兼容接口。此方式**不需要**安装 `llama-cpp-python`，也**不需要**下载 1.5B/3B GGUF。只需下载约 650 MB 的本地检索模型。
-
-```bash
+source .venv/bin/activate
 pip install -r requirements.txt
 python scripts/setup_models.py --retrieval-only
-```
+python ask.py --backend evidence --q "合同中心目前汇总了哪些来源的合同数据？"
+~~~
 
-任选一种配置方式（CLI 参数优先于环境变量；若存在 `.env` 会自动加载）：
+- **evidence** 在本机执行规则，未命中时展示检索资料，无需生成模型。macOS 的「启动本地问答.command」尝试使用已有环境和模型，默认离线。仅命中规则时可通过上面的独立规则 CLI 跳过加载检索模型。
+- **local** 需要安装 requirements-local.txt 并运行 python scripts/setup_models.py 下载本地 GGUF。按问题复杂度使用 Qwen2.5 1.5B 或 3B。
+- **api** 接受 OpenAI 兼容接口。在本机设置 LLM_BASE_URL、LLM_MODEL 及所需的 LLM_API_KEY。未命中规则时问题及检索材料可能发送给配置的服务，请先确认使用权限。勿提交 .env。开启流式时校验在输出完成后进行，建议审阅时加 --no-stream。
+- **auto** 根据接口配置选择 API 或本地 GGUF。只需要查资料时请显式使用 evidence。
 
-```bash
-# DeepSeek
-export LLM_BASE_URL=https://api.deepseek.com
-export LLM_API_KEY=sk-xxx
-export LLM_MODEL=deepseek-chat
+~~~bash
+python ask.py --backend local --q "合同中心在哪？"
+python ask.py --backend api --no-stream --q "合同中心在哪？"
+~~~
 
-# 通义千问 / DashScope 兼容模式
-# export LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-# export LLM_API_KEY=sk-xxx
-# export LLM_MODEL=qwen-plus
+## 维护与校验
 
-# OpenAI
-# export LLM_BASE_URL=https://api.openai.com/v1
-# export LLM_API_KEY=sk-xxx
-# export LLM_MODEL=gpt-4o-mini
+[规则库](kb_data/corpus/atomic_rules.jsonl) 每行一条规则。[规则引擎](src/atomic_rules.py) 识别有限范围的中文问法，校验来源、版本和事实，也可以通过结构化调用跳过文本识别。
 
-# 内网 vLLM（API Key 可留空）
-# export LLM_BASE_URL=http://127.0.0.1:8000/v1
-# export LLM_MODEL=Qwen2.5-7B-Instruct
+~~~python
+from src.atomic_rules import AtomicRules
 
-# 本地 Ollama（API Key 可留空）
-# export LLM_BASE_URL=http://127.0.0.1:11434/v1
-# export LLM_MODEL=qwen2.5
+rules = AtomicRules("kb_data")
+print(rules.evaluate("stamp", {"stamp_enabled": False}))
+print(rules.evaluate("transfer", {"party": "enterprise", "batch": True,
+                                   "same_recipient": False}, version="6.0"))
+~~~
 
-python ask.py
-python ask.py --q "合同中心目前汇总了哪些来源的合同数据？"
-```
+conditions 内所有已给定的条件必须一致。缺少事实时保留可能的分支。block_if 表示证据支持的阻断条件。evaluate 接收规范版本号，例如 6.0。原文引用记录 evidence_id 与精确摘句，加载时检查编号、分块、可检索状态、权限标记和摘句。摘句存在不保证自然语言结论正确，新增规则仍需业务审核。增加主题时同时补充问法识别及正反用例。
 
-也可以全部写在命令行：
+本机扩展目录 kb_data/local/ 被 Git 忽略，可选用 knowledge_cards.jsonl、atomic_rules.jsonl 和 rule_cases.jsonl。chunk_overrides.jsonl 提供本机分块替换，不能改变文档、权限范围或可检索状态。缺少原文的摘要用 card_only 和 pending_evidence_ids 标注。受信任的单机环境是当前适用范围，不提供多租户鉴权。
 
-```bash
-python ask.py --backend api --base-url https://api.deepseek.com --api-key sk-xxx --model deepseek-chat
-python ask.py --backend api --base-url http://127.0.0.1:11434/v1 --model qwen2.5 --q "异常合同节点面向什么角色？"
-```
+更新语料后请重启服务。向量缓存按有序内容与模型命名。生成结果只复用相同后端、知识库和完全相同的提问，避免一个否定词、数量或版本改变导致误用旧答案。
 
-交互模式下默认开启 SSE 流式输出，首 token 到达后立即打印；生成结束后仍会执行 `citation_guard`，并把最终带引用的答案写入语义缓存。如需关闭流式输出，加 `--no-stream`。
+## 测试和指标
 
-`--backend auto` 为默认值：只要通过 CLI 或环境变量提供了 `base_url` 或 `api_key`，就会走 API；否则回退到本地 GGUF。
+~~~bash
+python3 rules_cli.py --check
+python -m unittest discover -s tests -v
+python scripts/test_llm_api_mock.py
+python scripts/run_benchmark.py --backend local
+~~~
 
-### 方式二：纯本地离线运行
+--check 会核对证据并运行规则用例，含应命中、应保留条件、应拒绝跨版本外推和应回到检索的问题。--check --strict 还会因缺少原文的 FAQ 返回失败状态。测试和检索依赖 requirements.txt。模拟 API 脚本使用本地回环端口，受限环境可用单元测试中的进程内 HTTP 模拟。
 
-完全离线，使用本地 1.5B / 3B GGUF（约 3.8 GB，含检索模型）。需要安装可选依赖 `llama-cpp-python`。
-
-```bash
-pip install -r requirements-local.txt
-python scripts/setup_models.py
-python ask.py --backend local
-python ask.py --backend local --q "合同中心目前汇总了哪些来源的合同数据？"
-```
-
-> **GPU 加速说明**：若本机有 NVIDIA GPU（CUDA）或 Apple Silicon（Metal），安装对应加速版 `llama-cpp-python` 后，在运行 `ask.py --backend local` 时加 `--n-gpu-layers -1`，冷启动整段生成可从纯 CPU 的 ~19s 降至 **1–2 秒内**。
-
-### 结构化知识库目录（默认 `./kb_data`）
-
-仓库已内置脱敏后的结构化通用知识库，`--kb-dir` 默认指向 `./kb_data`。目录包含以下只读文件：
-
-```text
-kb_data/
-├── manifest.jsonl
-├── corpus/knowledge_cards.jsonl
-├── graph/nodes.jsonl
-├── graph/edges.jsonl
-├── graph/conflicts.jsonl
-├── graph/evidence_map.jsonl
-├── normalized/chunks.jsonl
-├── ontology/entity_synonyms.json
-├── evaluation/test_set.jsonl
-├── evaluation/extra_test_set.jsonl
-└── node-study/数智合同全节点功能与数据流向全景手册.md
-```
-
-首次运行会自动在 `./cache/` 下生成 `card_embs.npy` 与 `chunk_embs.npy` 向量缓存。
-
-### 运行评测
-
-```bash
-# 仅跑检索评测（Layer A；默认加载 test_set.jsonl + extra_test_set.jsonl）
-python scripts/run_benchmark.py
-
-# 检索 + API 生成评测
-python scripts/run_benchmark.py --backend api --with-llm --llm-limit 8
-
-# 检索 + 本地 GGUF 生成评测
-python scripts/run_benchmark.py --backend local --with-llm --llm-limit 8
-```
-
+检索使用 BM25 与 BGE 向量召回、RRF 融合和交叉编码重排，必要时追加原始分块。图谱补充一跳关系、例外和冲突适用条件。scripts/run_benchmark.py 的检索环节直接测试检索器，Hit@5 以来源文档为单位。规则回归、文档命中和生成答案正确性应分别评测。reports/ 保存历史实验，其候选数量、阈值与引用策略不同。历史百分比不能代表本版的实际准确率。引用后处理只清除已识别格式中的无效编号，不再为没有引用的结论自动添加来源。

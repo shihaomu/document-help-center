@@ -1,14 +1,39 @@
 import re
 
-CITATION_RE = re.compile(r"\[(CARD-\d{4}|CONF-\d{3}|(?:HC|OD|OBS)-\d{3}(?:::C\d{3})?)\]")
+CITATION_RE = re.compile(
+    r"\[(CARD-\d{4}|CONF-\d{3}|(?:HC|OD|OBS)-\d{3}(?:::C\d{3})?|GRP-\d{4}(?:::[0-9]+-[0-9]+)?)\]"
+)
+INTERNAL_PATH_RE = re.compile(
+    r"`?(?:/workspace|/Users|/home/box)/[^\s\"\'\`，。；：、）】>\]]*`?"
+)
 
 
 def extract_citations(text: str) -> list[str]:
     return CITATION_RE.findall(text or "")
 
 
+def sanitize_internal_paths(text: str) -> str:
+    """Strip/redact any internal box or local machine filesystem paths."""
+    if not text:
+        return text
+    cleaned = INTERNAL_PATH_RE.sub("内部文档库", text)
+    cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
+    return cleaned
+
+
 def is_refusal_text(text: str) -> bool:
-    return any(k in (text or "") for k in ["证据不足", "无法回答", "不包含", "未检索到", "没有相关"])
+    t = (text or "").strip()
+    if not t:
+        return True
+    # Strong full-refusal opening
+    if re.match(r"^(?:证据不足|当前知识库无法回答|无法回答该问题|未检索到)", t):
+        return True
+    # Short refusal without cited substantive facts
+    refusal_phrases = ("证据不足", "无法回答该问题", "未检索到", "当前知识库无法回答")
+    if any(k in t for k in refusal_phrases):
+        if len(t) <= 80 and not extract_citations(t):
+            return True
+    return False
 
 
 def validate_and_fix_citations(
@@ -17,22 +42,9 @@ def validate_and_fix_citations(
     primary_ids: list[str],
     force_refusal: bool = False,
 ) -> dict:
-    """
-    Deterministic post-generation citation validator:
-      1. Strips any bracketed citation ID not present in retrieved valid_ids.
-      2. For non-refusal answers with zero remaining valid citations, appends
-         grounded primary retrieved IDs so every answer carries traceable sources.
-    """
-    raw_cites = extract_citations(answer)
-    if force_refusal or is_refusal_text(answer):
-        return {
-            "answer": answer,
-            "original_cites": raw_cites,
-            "removed_cites": [],
-            "final_cites": raw_cites,
-            "appended_fallback": False,
-        }
-
+    """Remove unknown IDs without assigning evidence the model did not cite."""
+    sanitized = sanitize_internal_paths(answer or "")
+    raw_cites = extract_citations(sanitized)
     removed = []
 
     def _replace(match: re.Match) -> str:
@@ -42,26 +54,16 @@ def validate_and_fix_citations(
         removed.append(cid)
         return ""
 
-    cleaned = CITATION_RE.sub(_replace, answer)
-    # Clean up stray empty punctuation / double spaces left by removed tags
+    cleaned = CITATION_RE.sub(_replace, sanitized)
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r"（\s*）|\(\s*\)", "", cleaned)
     cleaned = cleaned.strip()
 
     final_cites = extract_citations(cleaned)
-    appended = False
-    if not final_cites:
-        grounded = [pid for pid in primary_ids if pid in valid_ids][:2]
-        if grounded:
-            tags = "".join(f"[{pid}]" for pid in grounded)
-            cleaned = f"{cleaned} {tags}"
-            final_cites = extract_citations(cleaned)
-            appended = True
-
     return {
         "answer": cleaned,
         "original_cites": raw_cites,
         "removed_cites": removed,
         "final_cites": final_cites,
-        "appended_fallback": appended,
+        "appended_fallback": False,
     }

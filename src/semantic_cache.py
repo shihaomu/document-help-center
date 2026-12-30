@@ -10,6 +10,13 @@ def compute_kb_fingerprint(kb_dir: str) -> str:
     """Deterministic fingerprint over structured general KB files (read-only)."""
     rel_files = [
         "corpus/knowledge_cards.jsonl",
+        "corpus/atomic_rules.jsonl",
+        "graph/evidence_map.jsonl",
+        "ontology/entity_synonyms.json",
+        "ontology/conflict_topics.json",
+        "local/knowledge_cards.jsonl",
+        "local/atomic_rules.jsonl",
+        "local/chunk_overrides.jsonl",
         "graph/nodes.jsonl",
         "graph/edges.jsonl",
         "graph/conflicts.jsonl",
@@ -73,7 +80,7 @@ class SemanticQueryCache:
         if self.cache_path and os.path.exists(self.cache_path):
             os.remove(self.cache_path)
 
-    def lookup(self, query_vec: np.ndarray, kb_hash: str) -> Optional[dict]:
+    def lookup(self, query_vec: np.ndarray, kb_hash: str, exact_query: Optional[str] = None) -> Optional[dict]:
         if self._mat is None or not self.entries:
             return None
         qv = np.asarray(query_vec, dtype=np.float32)
@@ -84,6 +91,8 @@ class SemanticQueryCache:
         best_idx = -1
         best_sim = -1.0
         for idx, sim in enumerate(sims):
+            if exact_query is not None and self.entries[idx].get("query") != exact_query:
+                continue
             if self.entries[idx].get("kb_hash") == kb_hash and float(sim) > best_sim:
                 best_sim = float(sim)
                 best_idx = idx

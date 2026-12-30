@@ -5,15 +5,20 @@ Supports single-question mode (--q "...") and interactive REPL mode.
 Backends: local 1.5B/3B GGUF, or any OpenAI-compatible LLM API.
 """
 import argparse
+import hashlib
 import os
 import sys
 import time
 
+from functools import cached_property
+from pathlib import Path
+from src.atomic_rules import AtomicRules
 from src.kb_loader import CLMKnowledgeBase
-from src.s6_fast_engine import S6FastEngine, S6_FAST_SYSTEM_PROMPT
+from src.citation_guard import is_refusal_text, sanitize_internal_paths
+from src.s6_fast_engine import S6FastEngine, S6_FAST_SYSTEM_PROMPT, S6_FAST_API_SYSTEM_PROMPT
 from src.citation_guard import validate_and_fix_citations
 from src.semantic_cache import SemanticQueryCache, compute_kb_fingerprint
-from src.llm_api import OpenAICompatClient, load_dotenv, resolve_llm_config
+from src.llm_api import DEFAULT_API_MAX_TOKENS, OpenAICompatClient, load_dotenv, resolve_llm_config
 
 
 class S6FastQAApp:
@@ -42,14 +47,10 @@ class S6FastQAApp:
         self.api_key = api_key
         self.api_model = api_model
 
-        self.kb = CLMKnowledgeBase(
-            kb_dir=self.kb_dir,
-            cache_dir=self.cache_dir,
-            model_cache_dir=os.path.join(self.model_dir, "fastembed"),
-            threads=threads,
-        )
-        self.engine = S6FastEngine(self.kb)
-        self.kb_hash = compute_kb_fingerprint(self.kb_dir)
+        self.rules = (AtomicRules(Path(self.kb_dir))
+                      if (Path(self.kb_dir) / "corpus/atomic_rules.jsonl").exists() else None)
+        namespace = f"rules-v1:{backend}:{api_model}:{api_base_url}:{compute_kb_fingerprint(self.kb_dir)}"
+        self.kb_hash = hashlib.sha256(namespace.encode()).hexdigest()
         self.sem_cache = (
             SemanticQueryCache(
                 cache_path=os.path.join(self.cache_dir, "semantic_cache.json"),
@@ -61,6 +62,20 @@ class S6FastQAApp:
         self._llm_fast = None
         self._llm_full = None
         self._api_client = None
+
+    @cached_property
+    def kb(self):
+        # Rules can run even if retrieval weights have not been downloaded.
+        return CLMKnowledgeBase(
+            kb_dir=self.kb_dir,
+            cache_dir=self.cache_dir,
+            model_cache_dir=os.path.join(self.model_dir, "fastembed"),
+            threads=self.threads,
+        )
+
+    @cached_property
+    def engine(self):
+        return S6FastEngine(self.kb)
 
     def _get_api_client(self) -> OpenAICompatClient:
         if self._api_client is None:
@@ -120,7 +135,7 @@ class S6FastQAApp:
         if self.backend == "api":
             return self._get_api_client().chat(
                 messages=messages,
-                max_tokens=220,
+                max_tokens=DEFAULT_API_MAX_TOKENS,
                 temperature=0.0,
                 stream=stream,
                 on_token=on_token,
@@ -142,10 +157,20 @@ class S6FastQAApp:
     def ask(self, question: str, stream: bool = False, on_token=None) -> dict:
         t0 = time.perf_counter()
 
-        # 1) Semantic Cache check
-        raw_qv = self.kb.embed_query(question)
+        # Evaluate conditions before vector search or generative APIs.
+        decision = self.rules.answer(question) if self.rules else None
+        if decision is not None:
+            elapsed = round((time.perf_counter() - t0) * 1000, 2)
+            return {**decision, "backend": "offline", "tier": "rules",
+                    "refused": decision["status"] == "unverified", "streamed": False,
+                    "retrieval_ms": elapsed, "total_ms": elapsed, "gen_ms": 0.0,
+                    "guard_rewritten": False}
+
+        # Similar questions can differ in a single negation, number or version.
+        # Use exact repeats only for this application's generated answers.
         if self.sem_cache is not None:
-            hit = self.sem_cache.lookup(raw_qv, self.kb_hash)
+            raw_qv = self.kb.embed_query(question)
+            hit = self.sem_cache.lookup(raw_qv, self.kb_hash, exact_query=question)
             if hit is not None:
                 payload = hit["payload"]
                 return {
@@ -182,11 +207,25 @@ class S6FastQAApp:
         else:
             t_gen = time.perf_counter()
             ctx, valid_ids, primary_ids = self.engine.build_compressed_context(res)
+            if self.backend == "evidence":
+                return {"answer": "以下为检索资料，需结合实际版本和配置核对。\n" + sanitize_internal_paths(ctx),
+                        "citations": [], "tier": "evidence", "backend": "evidence",
+                        "refused": False, "retrieval_ms": res["retrieval_ms"], "gen_ms": 0.0,
+                        "total_ms": round((time.perf_counter()-t0)*1000, 1),
+                        "streamed": False, "guard_rewritten": False}
+            has_pending_source = "【FAQ 摘要，原文待核】" in ctx
+            if has_pending_source and self.backend == "api":
+                # Never send locally added support-group summaries to an external backend.
+                return {"answer":"匹配到待核实的本机资料，已停止外发。请改用本机查询。",
+                        "citations":[],"tier":"local_only","backend":"offline","refused":True,
+                        "retrieval_ms":res["retrieval_ms"], "gen_ms":0.0,
+                        "total_ms":(time.perf_counter()-t0)*1000,"streamed":False,"guard_rewritten":False}
             user_msg = f"【检索证据】\n{ctx}\n\n【用户问题】\n{question}\n\n请严格基于上述证据作答："
             use_stream = bool(stream and self.backend == "api")
+            sys_prompt = S6_FAST_API_SYSTEM_PROMPT if self.backend == "api" else S6_FAST_SYSTEM_PROMPT
             out = self._generate(
                 messages=[
-                    {"role": "system", "content": S6_FAST_SYSTEM_PROMPT},
+                    {"role": "system", "content": sys_prompt},
                     {"role": "user", "content": user_msg},
                 ],
                 tier=res["tier"],
@@ -197,14 +236,14 @@ class S6FastQAApp:
             guard = validate_and_fix_citations(raw_answer, valid_ids, primary_ids, force_refusal=False)
             gen_ms = (time.perf_counter() - t_gen) * 1000.0
             result = {
-                "answer": guard["answer"],
+                "answer": ("涉及 FAQ 摘要，原文待核。\n" if has_pending_source else "") + guard["answer"],
                 "citations": guard["final_cites"],
                 "tier": "api" if self.backend == "api" else res["tier"],
                 "tier_reasons": res["tier_reasons"],
                 "s2_triggered": res["s2_triggered"],
                 "conflicts": [c["conflict_id"] for c in res["conflicts"]],
                 "prompt_tokens": (out.get("usage") or {}).get("prompt_tokens", 0),
-                "refused": False,
+                "refused": is_refusal_text(guard["answer"]),
                 "backend": self.backend,
                 "retrieval_ms": round(res["retrieval_ms"], 1),
                 "gen_ms": round(gen_ms, 1),
@@ -245,6 +284,8 @@ def print_result(res: dict):
         f"检索={res['retrieval_ms']}ms",
         f"生成={res['gen_ms']}ms",
     ]
+    if res.get("rule_ids"):
+        meta.append("规则=" + ",".join(res["rule_ids"]))
     if res.get("citations"):
         meta.append("来源=" + ",".join(res["citations"]))
     if res.get("cache_similarity"):
@@ -257,19 +298,35 @@ def _repo_root() -> str:
     return os.path.dirname(os.path.abspath(__file__))
 
 
+def _make_prompt_reader():
+    """Create an interactive line reader with proper CJK Backspace/editing on macOS/Linux."""
+    try:
+        from prompt_toolkit import PromptSession
+        from prompt_toolkit.history import InMemoryHistory
+
+        session = PromptSession(history=InMemoryHistory())
+
+        def _read(prompt_text: str) -> str:
+            return session.prompt(prompt_text)
+
+        return _read
+    except Exception:
+        return input
+
+
 def _print_stream_token(token: str):
     sys.stdout.write(token)
     sys.stdout.flush()
 
 
 def main():
-    load_dotenv()
     parser = argparse.ArgumentParser(description="YonBIP 数智合同 S6-Fast 问答 CLI")
     parser.add_argument(
         "--kb-dir",
         default=os.path.join(_repo_root(), "kb_data"),
         help="结构化通用知识库根目录（默认仓库内 ./kb_data，包含 corpus/ graph/ normalized/ ontology/）",
     )
+    parser.add_argument("positional_question", nargs="?", default=None, help="可选：直接传入单条问题")
     parser.add_argument("--q", "--question", dest="question", default=None, help="单次提问模式；省略则进入交互模式")
     parser.add_argument("--model-dir", default="./models", help="本地模型目录（默认 ./models）")
     parser.add_argument("--cache-dir", default="./cache", help="向量与语义缓存目录（默认 ./cache）")
@@ -278,9 +335,9 @@ def main():
     parser.add_argument("--no-cache", action="store_true", help="禁用语义查询缓存")
     parser.add_argument(
         "--backend",
-        choices=["auto", "api", "local"],
+        choices=["auto", "api", "local", "evidence"],
         default="auto",
-        help="生成后端：auto（默认，有 API 配置则走 API，否则本地 GGUF）/ api / local",
+        help="生成后端：evidence（只在本机返回规则和检索资料）/ auto（默认，有 API 配置则走 API，否则本地 GGUF）/ api / local",
     )
     parser.add_argument("--base-url", default=None, help="OpenAI 兼容 API Base URL，例如 https://api.deepseek.com 或 http://127.0.0.1:11434/v1")
     parser.add_argument("--api-key", default=None, help="API Key；本地 Ollama / 内网 vLLM 可留空")
@@ -288,6 +345,8 @@ def main():
     parser.add_argument("--no-stream", action="store_true", help="API 模式下关闭 SSE 流式输出")
     args = parser.parse_args()
 
+    if args.backend != "evidence":
+        load_dotenv()
     cfg = resolve_llm_config(
         backend=args.backend,
         base_url=args.base_url,
@@ -311,18 +370,20 @@ def main():
 
     stream = (cfg["backend"] == "api") and (not args.no_stream)
 
-    if args.question:
+    single_q = args.question or args.positional_question
+    if single_q:
         if stream:
             print()
-        res = app.ask(args.question, stream=stream, on_token=_print_stream_token if stream else None)
+        res = app.ask(single_q, stream=stream, on_token=_print_stream_token if stream else None)
         print_result(res)
         return
 
-    mode = "API" if cfg["backend"] == "api" else "本地 GGUF"
+    mode = {"api": "API", "local": "本地 GGUF", "evidence": "本地规则和证据"}[cfg["backend"]]
     print(f"用友 BIP 数智合同（CLM）S6-Fast 问答助手已就绪（后端={mode}）。输入问题回车即可，输入 exit 退出。")
+    read_line = _make_prompt_reader()
     while True:
         try:
-            q = input("\n问题> ").strip()
+            q = read_line("\n问题> ").strip()
         except (EOFError, KeyboardInterrupt):
             print("\n已退出。")
             break

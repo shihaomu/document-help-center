@@ -31,3 +31,6 @@ kb_data/corpus/project/
 .DS_Store
 .vscode/
 .idea/
+
+# Tenant-only cards, rules and validation cases
+kb_data/local/

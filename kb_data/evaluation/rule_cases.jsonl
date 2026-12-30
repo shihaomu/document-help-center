@@ -1,0 +1,43 @@
+{"q": "个人签任务可以转签吗？", "ids": ["TR-PERSONAL"], "contains": "不支持", "status": "blocked"}
+{"q": "企业签的待办，接收人已实名，能转签吗？", "ids": ["TR-ENTERPRISE", "TR-ID"], "contains": "企业签"}
+{"q": "企业签的待办批量转给两个人可以吗？", "ids": ["TR-BATCH"], "status": "blocked"}
+{"q": "批量转签给同一个人，接收人没有实名认证能办吗？", "ids": ["TR-ID"], "status": "blocked"}
+{"q": "企业签可以转签给未实名的人吗？", "ids": ["TR-ID"], "status": "blocked"}
+{"q": "经办人离职，转签有什么要求？", "ids": ["TR-ENTERPRISE", "TR-ID"], "contains": "待签"}
+{"q": "V5 能批量转签吗？", "status": "unverified", "contains": "6.0"}
+{"q": "V6.0 个人签任务能转签吗？", "ids": ["TR-PERSONAL"], "status": "blocked"}
+{"q": "合同正在变更，可以冻结吗？", "ids": ["LOCK-ACTIVE"], "status": "blocked"}
+{"q": "合同变更失败以后能终止吗？", "ids": ["LOCK-OVER"], "contains": "其他"}
+{"q": "变更没完成的合同可以办结吗？", "ids": ["LOCK-ACTIVE"], "status": "blocked"}
+{"q": "合同变更生效也要走状态调整申请吗？", "ids": ["STATE-EXCEPTION"], "contains": "不受"}
+{"q": "线下签署关闭了用印申请，还要申请用印吗？", "ids": ["STAMP-OFF"], "exclude": ["STAMP-ON"]}
+{"q": "线下签署开启用印申请，能直接回传吗？", "ids": ["STAMP-ON"], "exclude": ["STAMP-OFF"]}
+{"q": "线下签署是否必须用印申请？", "ids": ["STAMP-OFF", "STAMP-ON"], "status": "conditional"}
+{"q": "线下签署关闭用印申请，开启回传确认，怎么操作？", "ids": ["STAMP-OFF", "RETURN-ON"], "exclude": ["STAMP-ON", "RETURN-OFF"]}
+{"q": "线下回传确认未启用，是否需要人工确认？", "ids": ["RETURN-OFF"], "exclude": ["RETURN-ON"]}
+{"q": "线下合同为什么在签署管理里查不到？", "ids": ["SIGN-OFFLINE"], "contains": "电子签"}
+{"q": "合同中心没有勾选数据可以导出吗？", "ids": ["EXPORT-CENTER"]}
+{"q": "合同管理没选记录能导出吗？", "ids": ["EXPORT-MGMT"]}
+{"q": "一个合同类型可以添加两次合同属性配置吗？", "ids": ["CONFIG-UNIQUE"]}
+{"q": "起草合同子表为什么不显示？", "ids": ["TABLE-SHOW"], "contains": "交集"}
+{"q": "为什么合同管理中执行冻结要填原因？", "ids": ["STATE-REASON"]}
+{"q": "合同变更生效后，是否会自动更新财务合同台账 FKHT 的版本号？", "ids": ["LEDGER-PENDING"], "status": "pending", "contains": "待验证"}
+{"q": "合同防伪水印下载后还有吗？", "ids": ["WATERMARK"], "status": "conflict", "contains": "在线预览"}
+{"q": "如何修改合同中心的列表数据权限？", "fallback": true}
+{"q": "合同防伪水印怎么设置成满屏？", "fallback": true}
+{"q": "这个月我们一共转签了多少次？", "fallback": true}
+{"q": "合同中心的导出功能明年报价多少钱？", "fallback": true}
+{"q": "电子签场景下，相对方如何签署？离职转签有哪些约束？", "fallback": true}
+{"q": "合同中心目前汇总了哪些来源的合同数据？", "fallback": true}
+{"q": "现在几点了？", "fallback": true}
+{"q": "企业签已经签署完成还能转签吗？", "status": "blocked", "ids": ["TR-ENTERPRISE"]}
+{"q": "合同变更失败之前可以终止吗？", "fallback": true}
+{"q": "企业签不可以转签给没实名认证的人吗？", "status": "blocked", "ids": ["TR-ID"]}
+{"q": "线下签署是否开启用印申请？", "status": "conditional", "ids": ["STAMP-ON", "STAMP-OFF"]}
+{"q": "线下签署回传确认已关闭还有必要手动确认吗？", "ids": ["RETURN-OFF"], "exclude": ["RETURN-ON"]}
+{"q": "合同中心和合同管理都没有选择记录时能直接导出吗？", "ids": ["EXPORT-CENTER", "EXPORT-MGMT"]}
+{"q": "合同变更失败后，是否自动更新财务合同台账版本？", "fallback": true}
+{"q": "请问签署任务转签以后，在哪里查历史记录？", "fallback": true}
+{"q": "合同变更生效后如何回写原合同？", "fallback": true}
+{"q": "合同变更终止失败是不是由于权限问题？", "fallback": true}
+{"q": "V7.0 个人签能否转签？", "status": "unverified"}

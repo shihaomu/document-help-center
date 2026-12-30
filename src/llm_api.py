@@ -15,6 +15,7 @@ from typing import Callable, Iterable, Optional
 
 DEFAULT_API_MODEL = "deepseek-chat"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_API_MAX_TOKENS = 4096
 
 
 def _repo_root() -> str:
@@ -96,8 +97,8 @@ def resolve_llm_config(
     )
 
     requested = (backend or "auto").strip().lower()
-    if requested not in {"auto", "api", "local"}:
-        raise ValueError(f"Unsupported backend: {backend}. Use auto, api, or local.")
+    if requested not in {"auto", "api", "local", "evidence"}:
+        raise ValueError(f"Unsupported backend: {backend}. Use auto, api, local or evidence.")
 
     if requested == "auto":
         resolved_backend = "api" if (resolved_base_url or resolved_api_key) else "local"
@@ -160,7 +161,7 @@ class OpenAICompatClient:
     def chat(
         self,
         messages: list[dict],
-        max_tokens: int = 220,
+        max_tokens: int = DEFAULT_API_MAX_TOKENS,
         temperature: float = 0.0,
         stream: bool = False,
         on_token: Optional[Callable[[str], None]] = None,

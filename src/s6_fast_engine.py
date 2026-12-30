@@ -35,6 +35,54 @@ S6_FAST_SYSTEM_PROMPT = (
     "5. 回答简洁清晰，控制在 180 字以内。"
 )
 
+S6_FAST_API_SYSTEM_PROMPT = (
+    "你是用友 BIP 数智合同（CLM）企业知识问答助手。请严格遵守以下规则：\n"
+    "1. 仅根据下方【检索证据】回答，严禁编造证据中未出现的功能、参数、价格、排期或结论；严禁输出任何本地文件路径（如 /workspace/... 或 /Users/...）。\n"
+    "2. 在关键结论后用方括号标注上方证据中实际出现的来源ID（格式如 [CARD-0001]），严禁编造未出现的ID。\n"
+    "3. 若证据中存在【保留冲突/差异】或 pending/待验证 状态，必须如实并列说明各方来源或待验证结论，不得单方面下结论。\n"
+    "4. 优先直接作答：只要【检索证据】能够回答问题的核心部分或部分子问题，请先清晰、有条理地给出有证据支撑的结论并标注来源ID，最后用一句话客观说明未覆盖的细项；切勿因个别子问题未覆盖而整段拒答。\n"
+    "5. 仅当【检索证据】与用户问题确实无关或完全无法支撑回答（例如具体客户现场报错工单、未公开商业报价/排期等）时，才直接回答「证据不足，当前知识库无法回答该问题」。\n"
+    "6. 回答简洁清晰、重点突出，一般控制在 350 字以内。"
+)
+
+_COLLOQUIAL_FILLER_RE = re.compile(
+    r"(?:哪位老师遇到过|帮忙看看|麻烦看一下|麻烦远程看一下|请问一下|请问|谢谢|感谢|有人知道吗|有老师知道吗|么？|吗？)"
+)
+
+DOMAIN_QUERY_EXPANSIONS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("电子合同", "电子签章", "电子签"), "电子签配置 实名认证 电子印章 合同签署配置 签署流程"),
+    (("配置手册", "配置文档"), "配置指引 操作指引 菜单路径 配置步骤"),
+    (("统一缔约融合",), "统一缔约 采购合同 合同审查"),
+    (("小漏斗", "磁贴"), "承办人工作台 工作台 磁贴 仪表板 漏斗筛选"),
+    (("费控",), "费控合同台账 财务合同台账 推送 单据转单规则"),
+    (("满屏", "水印"), "合同防伪水印 适配所有合同类型 满屏 居中 合同文本组件"),
+    (("附件数", "多个附件", "正文附件"), "合同文件配置 正文附件 明确型 非明确型 数量限制"),
+    (("付款协议", "收款协议"), "收款协议 付款协议 显隐 合同属性配置 UI模板 显示公式"),
+    (("开立状态", "开立态"), "合同管理 开立态 提交审批 缔约中心"),
+    (("关联项目",), "关联项目 标的物明细 子表 互斥"),
+    (("合同金额", "零元"), "合同金额 标的物明细 物料明细子表 自动汇总"),
+)
+
+
+def normalize_query_for_retrieval(query: str) -> str:
+    q = (query or "").strip()
+    q = _COLLOQUIAL_FILLER_RE.sub(" ", q)
+    q = re.sub(r"\s+", " ", q).strip()
+    return q or (query or "").strip()
+
+
+def expand_domain_query(query: str) -> str:
+    extras = []
+    for triggers, expansion in DOMAIN_QUERY_EXPANSIONS:
+        if any(t in query for t in triggers):
+            for tok in expansion.split():
+                if tok not in query and tok not in extras:
+                    extras.append(tok)
+    if not extras:
+        return query
+    return query + " " + " ".join(extras[:8])
+
+
 
 def _content_tokens(text: str) -> set[str]:
     return {t for t in tokenize(text) if len(t) >= 2 and t not in GENERIC_STOPWORDS}
@@ -51,12 +99,14 @@ class S6FastEngine:
     def __init__(
         self,
         kb: CLMKnowledgeBase,
-        s3_cand_k: int = 6,
+        s3_cand_k: int = 12,
         s3_rerank_chars: int = 450,
-        s2_cand_k: int = 6,
+        s2_cand_k: int = 10,
         s2_rerank_chars: int = 380,
         s2_conf_threshold: float = 2.5,
         fast_tier_min_score: float = 3.5,
+        s3_rescue_floor: float = -1.8,
+        s2_rescue_threshold: float = 0.5,
     ):
         self.kb = kb
         self.s3_cand_k = s3_cand_k
@@ -65,10 +115,13 @@ class S6FastEngine:
         self.s2_rerank_chars = s2_rerank_chars
         self.s2_conf_threshold = s2_conf_threshold
         self.fast_tier_min_score = fast_tier_min_score
+        self.s3_rescue_floor = s3_rescue_floor
+        self.s2_rescue_threshold = s2_rescue_threshold
 
     def _run_s3_slim(self, query: str, top_k: int = 5) -> dict:
         kb = self.kb
-        exp_q = kb.expand_query_with_synonyms(query)
+        norm_q = normalize_query_for_retrieval(query)
+        exp_q = expand_domain_query(kb.expand_query_with_synonyms(norm_q))
         qv = kb.embed_query(exp_q)
         sims = kb.card_embs @ qv
         dense_top = np.argsort(-sims)[:25]
@@ -88,11 +141,11 @@ class S6FastEngine:
             f"{kb.cards[i].get('title','')} | {kb.cards[i].get('card_type','')} | {kb.cards[i].get('content','')[:self.s3_rerank_chars]}"
             for i in cands
         ]
-        rr_scores = kb.rerank(query, cand_texts)
+        rr_scores = kb.rerank(exp_q, cand_texts)
         ranked = sorted(zip(cands, rr_scores), key=lambda x: -x[1])[:top_k]
         items = [kb._card_item(idx, sc, "ontology_card") for idx, sc in ranked]
         top1 = items[0]["score"] if items else -10.0
-        refused = top1 < 0.0
+        refused = top1 < 0.35
 
         return {
             "items": items,
@@ -105,7 +158,8 @@ class S6FastEngine:
         kb = self.kb
         sims = kb.chunk_embs @ qv
         dense_top = np.argsort(-sims)[:40]
-        qtoks = tokenize(query)
+        norm_q = normalize_query_for_retrieval(query)
+        qtoks = tokenize(expand_domain_query(kb.expand_query_with_synonyms(norm_q)))
         bm25_scores = kb.chunk_bm25.get_scores(qtoks)
         bm25_top = np.argsort(-bm25_scores)[:40]
 
@@ -174,7 +228,7 @@ class S6FastEngine:
             if len(name) >= 2 and name in ql:
                 query_entities.add(eid)
 
-        seed_entities = list(query_entities)
+        seed_entities = sorted(query_entities)
         seen_seeds = set(query_entities)
         top2_seeds = set()
         for it in s3_items[:2]:
@@ -200,7 +254,7 @@ class S6FastEngine:
             etoks = _content_tokens(f"{sn} {on} {cond}")
             overlap = len(q_ctoks & etoks)
             both_q = e["subject"] in query_entities and e["object"] in query_entities
-            is_pending = 1 if str(e.get("review_status", "verified")) == "pending" else 0
+            is_pending = 1 if str(e.get("review_status", "verified")).startswith("pending") else 0
             relevant_pending = 1 if (is_pending and (overlap >= 2 or both_q)) else 0
             is_conflict_pred = 1 if (e.get("predicate") == "CONFLICTS_WITH" and overlap >= 2) else 0
             is_prio_pred = 1 if e.get("predicate") in PRIORITY_PREDICATES else 0
@@ -224,9 +278,11 @@ class S6FastEngine:
             status = e.get("review_status", "verified")
             cond = "; ".join(e.get("conditions", []))
             fact = f"{sn} -[{e['predicate']}]-> {on}"
+            if e.get("exceptions"):
+                fact += " (例外: " + "、".join(e["exceptions"]) + ")"
             if cond:
                 fact += f" (条件: {cond})"
-            if str(status) == "pending":
+            if str(status).startswith("pending"):
                 etoks = _content_tokens(f"{sn} {on} {cond}")
                 if len(q_ctoks & etoks) >= 2 or (e["subject"] in query_entities and e["object"] in query_entities):
                     has_relevant_pending = True
@@ -242,12 +298,17 @@ class S6FastEngine:
                     cand_conflicts[cid] = kb.conflict_by_id[cid]
                     if idx == 0:
                         explicit_top1_confs.add(cid)
-        for eid in (query_entities | top2_seeds):
+        for eid in sorted(query_entities | top2_seeds):
             for cf in kb.entity_to_conflicts.get(eid, []):
                 cand_conflicts[cf["conflict_id"]] = cf
 
         scored_conflicts = []
         for cid, cf in cand_conflicts.items():
+            # A card or menu may refer to several unrelated differences.
+            # If vocabulary is supplied, require one match in each group.
+            groups = cf.get("topic_terms", [])
+            if groups and not all(any(term.lower() in ql for term in group) for group in groups):
+                continue
             topic_toks = _content_tokens(cf.get("topic", ""))
             claim_toks = _content_tokens(
                 f"{cf.get('topic','')} {cf.get('source_a',{}).get('claim','')} {cf.get('source_b',{}).get('claim','')}"
@@ -257,11 +318,15 @@ class S6FastEngine:
             is_explicit = 1 if cid in explicit_top1_confs else 0
 
             keep = False
-            if top1_is_conflict_card and is_explicit:
+            if groups and (is_explicit or has_conflict_intent or topic_ov >= 2):
                 keep = True
-            elif has_conflict_intent and ((is_explicit and claim_ov >= 1) or claim_ov >= 2):
+            elif top1_is_conflict_card and is_explicit:
                 keep = True
-            elif is_explicit and topic_ov >= 3:
+            elif has_conflict_intent and claim_ov >= 2 and topic_ov >= 2:
+                # A shared menu or a generic signing term alone is not enough.
+                shared = (q_ctoks & topic_toks) - {"签署", "合同管理", "合同中心", "详情", "操作", "数智签", "线下"}
+                keep = bool(shared) or topic_ov >= 3
+            elif is_explicit and topic_ov >= 2:
                 keep = True
 
             if keep:
@@ -307,25 +372,41 @@ class S6FastEngine:
         t0 = time.perf_counter()
 
         s3_res = self._run_s3_slim(query, top_k=top_k)
-        if s3_res["refused"]:
-            return {
-                "scheme": "S6_Fast",
-                "items": s3_res["items"],
-                "fallback_chunks": [],
-                "conflicts": [],
-                "graph_facts": [],
-                "seed_entities": [],
-                "has_pending": False,
-                "refused": True,
-                "top1_score": s3_res["top1_score"],
-                "s4_triggered": False,
-                "s2_triggered": False,
-                "s2_trigger_reasons": [],
-                "tier": "refused",
-                "tier_reasons": ["s3_refusal_gate"],
-                "query_vec": s3_res["query_vec"],
-                "retrieval_ms": (time.perf_counter() - t0) * 1000.0,
-            }
+        rescued_chunks: list[dict] = []
+        rescued_by_s2 = False
+        commercial = re.search(r"许可费|商业报价|标准定价|订阅费|授权费|官方报价", query)
+        price_basis = any(
+            re.search(r"(?:定价|报价|订阅费|授权费|许可费).{0,30}?(?:[0-9,]+(?:\.\d+)?\s*元|免费)", it["text"])
+            for it in s3_res["items"][:2]
+        )
+        no_price = commercial and not price_basis
+        if s3_res["refused"] or no_price:
+            # Hybrid two-stage rescue: when S3 is borderline negative, check S2 raw chunks
+            if not no_price and s3_res["top1_score"] >= self.s3_rescue_floor:
+                cand_chunks = self._run_s2_slim(query, s3_res["query_vec"], top_k=2)
+                s2_top = cand_chunks[0]["score"] if cand_chunks else -10.0
+                if s2_top >= self.s2_rescue_threshold or (s3_res["top1_score"] >= -0.6 and s2_top >= -0.2):
+                    rescued_by_s2 = True
+                    rescued_chunks = cand_chunks
+            if not rescued_by_s2:
+                return {
+                    "scheme": "S6_Fast",
+                    "items": s3_res["items"],
+                    "fallback_chunks": [],
+                    "conflicts": [],
+                    "graph_facts": [],
+                    "seed_entities": [],
+                    "has_pending": False,
+                    "refused": True,
+                    "top1_score": s3_res["top1_score"],
+                    "s4_triggered": False,
+                    "s2_triggered": False,
+                    "s2_trigger_reasons": [],
+                    "tier": "refused",
+                    "tier_reasons": ["missing_price_evidence" if no_price else "s3_refusal_gate"],
+                    "query_vec": s3_res["query_vec"],
+                    "retrieval_ms": (time.perf_counter() - t0) * 1000.0,
+                }
 
         graph_facts, relevant_conflicts, seed_entities, has_pending = self._extract_pruned_graph_sidecar(
             query, s3_res["items"], max_edges=3
@@ -333,9 +414,12 @@ class S6FastEngine:
         s4_triggered = bool(graph_facts or relevant_conflicts)
 
         s2_reasons = self._detect_s2_triggers(query, s3_res["top1_score"])
-        fallback_chunks = []
-        s2_triggered = False
-        if s2_reasons:
+        fallback_chunks = rescued_chunks
+        s2_triggered = rescued_by_s2
+        if rescued_by_s2:
+            if "s2_refusal_rescue" not in s2_reasons:
+                s2_reasons.append("s2_refusal_rescue")
+        elif s2_reasons:
             s2_triggered = True
             fallback_chunks = self._run_s2_slim(query, s3_res["query_vec"], top_k=2)
 
@@ -400,7 +484,8 @@ class S6FastEngine:
                 valid_ids.add(d)
             if idx == 0:
                 primary_ids.append(iid)
-            card_blocks.append(f"[{iid}] (来源:{did}) {it['title']}\n{it['text'][:budgets[idx]]}")
+            caution = "【FAQ 摘要，原文待核】" if it.get("unverified") else ""
+            card_blocks.append(f"{caution}[{iid}] (来源:{did}) {it['title']}\n{it['text'][:budgets[idx]]}")
         blocks.append("【主干知识卡】\n" + "\n\n".join(card_blocks))
 
         sidecar_lines = []
@@ -418,6 +503,8 @@ class S6FastEngine:
                     f"- [{cid}] {cf['topic']}：来源A({cf['source_a']['source']})称「{cf['source_a']['claim']}」；"
                     f"来源B({cf['source_b']['source']})称「{cf['source_b']['claim']}」"
                 )
+                if cf.get("applicable_condition"):
+                    sidecar_lines.append("适用条件与核验状态：" + cf["applicable_condition"])
         if sidecar_lines:
             blocks.append("[图谱关联与冲突提示]\n" + "\n".join(sidecar_lines))
 
