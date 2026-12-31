@@ -1,0 +1,49 @@
+{"id": "S01-1", "unit": "S01", "effect": "require", "action": "编辑", "condition": ["停用态"], "result": ["编辑"], "question": "合同变更类别要在什么状态下才可以编辑？"}
+{"id": "S01-2", "unit": "S01", "effect": "require", "action": "删除", "condition": ["停用态"], "result": ["删除"], "question": "合同变更类别要在什么状态下才可以删除？"}
+{"id": "S02-1", "unit": "S02", "effect": "on", "action": "自动定稿", "condition": ["是"], "result": ["审批", "自动完成"], "question": "开启自动定稿之后审批完成还要手工操作吗？"}
+{"id": "S02-2", "unit": "S02", "effect": "off", "action": "自动定稿", "condition": ["否"], "result": ["手动"], "question": "关闭自动定稿之后怎么定稿？"}
+{"id": "S03-1", "unit": "S03", "effect": "on", "action": "回传确认", "condition": ["是"], "result": ["人工确认", "生效"], "question": "线下签署开启回传确认后怎么生效？"}
+{"id": "S03-2", "unit": "S03", "effect": "off", "action": "回传确认", "condition": ["否"], "result": ["不需要人工确认", "生效"], "question": "线下签署回传确认设为否还得人工确认吗？"}
+{"id": "S04-1", "unit": "S04", "effect": "on", "action": "无文件合同", "condition": ["是"], "result": ["有合同文件模式", "无合同文件模式"], "question": "开启起草无文件合同能选择哪些模式？"}
+{"id": "S04-2", "unit": "S04", "effect": "off", "action": "无文件合同", "condition": ["否"], "result": ["只支持", "有合同文件模式"], "question": "关闭起草无文件合同可以选无文件模式吗？"}
+{"id": "S05-1", "unit": "S05", "effect": "limit", "action": "合同属性配置", "condition": ["合同类型"], "result": ["一次"], "question": "每个合同类型能添加几次合同属性配置？"}
+{"id": "S06-1", "unit": "S06", "effect": "deny", "action": "删除", "condition": ["起草", "引用"], "result": ["不允许删除"], "question": "合同文件配置已经被起草引用了还能删除吗？"}
+{"id": "S07-1", "unit": "S07", "effect": "limit", "action": "水印方案", "condition": ["合同类型"], "result": ["一条"], "question": "同一合同类型最多有几条水印方案？"}
+{"id": "S08-1", "unit": "S08", "effect": "limit", "action": "审查方案", "condition": ["合同类型"], "result": ["一个", "合同提交"], "question": "合同提交场景能为同一个合同类型设几个审查方案？"}
+{"id": "S09-1", "unit": "S09", "effect": "require", "action": "编辑", "condition": ["停用态"], "result": ["编辑"], "question": "合同敏感词库要在什么状态下才可以编辑？"}
+{"id": "S09-2", "unit": "S09", "effect": "require", "action": "删除", "condition": ["停用态"], "result": ["删除"], "question": "合同敏感词库要在什么状态下才可以删除？"}
+{"id": "S10-1", "unit": "S10", "effect": "require", "action": "编辑", "condition": ["停用态"], "result": ["编辑"], "question": "合同识别规则要在什么状态下才可以编辑？"}
+{"id": "S10-2", "unit": "S10", "effect": "require", "action": "删除", "condition": ["停用态"], "result": ["删除"], "question": "合同识别规则要在什么状态下才可以删除？"}
+{"id": "S11-1", "unit": "S11", "effect": "deny", "action": "变量|业务对象", "condition": ["适用所有合同类型"], "result": ["业务对象", "变量"], "question": "适用所有合同类型的文字水印能选业务对象作为变量吗？"}
+{"id": "S12-1", "unit": "S12", "effect": "require", "action": "发起变更", "condition": ["生效", "未在变更中"], "result": ["发起变更"], "question": "原合同需要满足哪些状态条件才能发起变更？"}
+{"id": "S13-1", "unit": "S13", "effect": "deny", "action": "终止", "condition": ["发起变更", "完成", "失败"], "result": ["终止"], "question": "发起变更后，尚未完成也没有失败，可以终止原合同吗？"}
+{"id": "S13-2", "unit": "S13", "effect": "deny", "action": "办结", "condition": ["发起变更", "完成", "失败"], "result": ["办结"], "question": "发起变更后，尚未完成也没有失败，可以办结原合同吗？"}
+{"id": "S13-3", "unit": "S13", "effect": "deny", "action": "冻结", "condition": ["发起变更", "完成", "失败"], "result": ["冻结"], "question": "发起变更后，尚未完成也没有失败，可以冻结原合同吗？"}
+{"id": "S14-1", "unit": "S14", "effect": "require", "action": "转签", "condition": ["当前人", "企业签"], "result": ["转签"], "question": "转签只限当前人的哪种企业签任务？"}
+{"id": "S14-2", "unit": "S14", "effect": "deny", "action": "转签", "condition": ["个人签"], "result": ["不支持转签"], "question": "个人签署任务支持转签吗？"}
+{"id": "S15-1", "unit": "S15", "effect": "require", "action": "转签", "condition": ["转签"], "result": ["实名认证"], "question": "转签时接收用户必须实名认证吗？"}
+{"id": "S16-1", "unit": "S16", "effect": "require", "action": "转签", "condition": ["批量"], "result": ["同一个人"], "question": "批量转签能转给不同的人吗？"}
+{"id": "S17-1", "unit": "S17", "effect": "deny", "action": "操作", "condition": ["办结"], "result": ["不允许", "其他操作"], "question": "服务付款合同状态为办结，还能做其他操作吗？"}
+{"id": "S17-2", "unit": "S17", "effect": "deny", "action": "操作", "condition": ["终止"], "result": ["不允许", "其他操作"], "question": "服务付款合同状态为终止，还能做其他操作吗？"}
+{"id": "S18-1", "unit": "S18", "effect": "allow", "action": "编辑", "condition": ["word", "编辑权限"], "result": ["编辑"], "question": "我的合同中有编辑权限的 Word 合同文本能编辑吗？"}
+{"id": "S18-2", "unit": "S18", "effect": "allow", "action": "修正", "condition": ["word", "编辑权限"], "result": ["修正"], "question": "我的合同中有编辑权限的 Word 合同文本能修正吗？"}
+{"id": "S19-1", "unit": "S19", "effect": "deny", "action": "提交", "condition": ["高风险|刚性不通过"], "result": ["提交"], "question": "合同智能预审有高风险项时能提交吗？"}
+{"id": "S19-2", "unit": "S19", "effect": "deny", "action": "审批同意", "condition": ["高风险|刚性不通过"], "result": ["审批同意"], "question": "合同智能预审有高风险项时能审批同意吗？"}
+{"id": "S19-3", "unit": "S19", "effect": "deny", "action": "后加签", "condition": ["高风险|刚性不通过"], "result": ["后加签"], "question": "合同智能预审有高风险项时能后加签吗？"}
+{"id": "S19-4", "unit": "S19", "effect": "allow", "action": "提交", "condition": ["低风险|柔性不通过", "手工确认"], "result": ["提交"], "question": "合同智能预审只有低风险项，手工确认后能提交吗？"}
+{"id": "S19-5", "unit": "S19", "effect": "allow", "action": "审批", "condition": ["低风险|柔性不通过", "手工确认"], "result": ["审批"], "question": "合同智能预审只有低风险项，手工确认后能审批吗？"}
+{"id": "S20-1", "unit": "S20", "effect": "assign", "action": "比对状态", "condition": ["比对成功"], "result": ["成功"], "question": "合同比对成功后比对状态是什么？"}
+{"id": "S20-2", "unit": "S20", "effect": "assign", "action": "比对状态", "condition": ["比对失败"], "result": ["失败"], "question": "合同比对失败后比对状态是什么？"}
+{"id": "S20-3", "unit": "S20", "effect": "allow", "action": "发起比对", "condition": ["比对失败"], "result": ["重新发起比对"], "question": "智能比对失败后允许重新发起比对吗？"}
+{"id": "S21-1", "unit": "S21", "effect": "require", "action": "合同编号", "condition": ["添加特定变量", "打书签"], "result": ["合同编号"], "question": "送签文件要打入合同编号，事先需要做什么？"}
+{"id": "S21-2", "unit": "S21", "effect": "require", "action": "变量|合同编号", "condition": ["模板方式"], "result": ["serialNumber"], "question": "模板方式起草要添加什么变量才能打入合同编号？"}
+{"id": "S22-1", "unit": "S22", "effect": "require", "action": "起草", "condition": ["基本配置"], "result": ["起草"], "question": "合同起草前要先完成什么基本配置准备？"}
+{"id": "S22-2", "unit": "S22", "effect": "require", "action": "审批", "condition": ["基本配置"], "result": ["审批"], "question": "合同准备中，开始审批前要做什么配置准备？"}
+{"id": "S22-3", "unit": "S22", "effect": "require", "action": "签署", "condition": ["基本配置"], "result": ["签署"], "question": "合同准备中，开始签署前要做什么配置准备？"}
+{"id": "S22-4", "unit": "S22", "effect": "require", "action": "管理", "condition": ["基本配置"], "result": ["管理"], "question": "合同准备中，开始管理前要做什么配置准备？"}
+{"id": "S23-1", "unit": "S23", "effect": "assign", "action": "优先级|匹配", "condition": ["同一个单据类型"], "result": ["合同类型+交易类型", ">合同类型>交易类型"], "question": "同一单据类型的合同识别规则匹配优先级是什么？"}
+{"id": "S24-1", "unit": "S24", "effect": "require", "action": "变更", "condition": ["创建人或承办人", "我", "已生效", "非变更中"], "result": ["变更"], "question": "我的变更里哪些已生效的合同可变更？"}
+{"id": "S25-1", "unit": "S25", "effect": "none", "action": "", "condition": [], "result": [], "question": "合同台账单次能导出多少条？"}
+{"id": "S26-1", "unit": "S26", "effect": "none", "action": "", "condition": [], "result": [], "question": "合同审批统计报表每天几点刷新？"}
+{"id": "S27-1", "unit": "S27", "effect": "none", "action": "", "condition": [], "result": [], "question": "合同事务管理支持多少种语言？"}
+{"id": "S28-1", "unit": "S28", "effect": "none", "action": "", "condition": [], "result": [], "question": "合同缔约模块的收费标准是多少？"}
