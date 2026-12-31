@@ -37,3 +37,20 @@ class Transport(unittest.TestCase):
                     self.assertEqual(req.full_url, "https://example.invalid/v1/chat/completions")
                 self.assertEqual(response["content"], content)
                 self.assertEqual(seen, [content] if stream else [])
+
+    def test_m4_completion_limit_and_fixed_sampling(self):
+        for model in ("MiniMax-M4", "mock"):
+            client = OpenAICompatClient("https://example.invalid/v1", model=model)
+            with self.subTest(model=model), patch(
+                "urllib.request.urlopen", return_value=BytesIO(b'{"choices":[{"message":{"content":"OK"}}]}')
+            ) as send:
+                client.chat([{"role":"user","content":"test"}], max_tokens=512, temperature=0)
+                payload = json.loads(send.call_args.args[0].data)
+                if model == "MiniMax-M4":
+                    self.assertNotIn("temperature", payload)
+                    self.assertNotIn("max_tokens", payload)
+                    self.assertEqual(payload["max_completion_tokens"], 512)
+                else:
+                    self.assertEqual(payload["temperature"], 0)
+                    self.assertEqual(payload["max_tokens"], 512)
+                    self.assertNotIn("max_completion_tokens", payload)

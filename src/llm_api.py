@@ -135,6 +135,13 @@ def chat_completions_url(base_url: str) -> str:
     return url + "/v1/chat/completions"
 
 
+def completion_parameters(model: str, max_tokens: int, temperature: float) -> dict:
+    # MiniMax M4 fixes sampling and counts reasoning tokens in the completion limit.
+    if model == "MiniMax-M4":
+        return {"max_completion_tokens": max_tokens}
+    return {"max_tokens": max_tokens, "temperature": temperature}
+
+
 class OpenAICompatClient:
     def __init__(
         self,
@@ -169,8 +176,7 @@ class OpenAICompatClient:
         payload = {
             "model": self.model,
             "messages": messages,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
+            **completion_parameters(self.model, max_tokens, temperature),
             "stream": bool(stream),
         }
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
