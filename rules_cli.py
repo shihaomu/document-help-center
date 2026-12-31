@@ -44,6 +44,7 @@ def main():
         print(json.dumps(report, ensure_ascii=False, indent=2))
         failures = check_cases(rules, args.kb_dir)
         return int(bool(failures or report["broken_mappings"] or report["unresolved_regular_cards"]
+                        or report["stale_reviews"]
                         or (args.strict and report["unresolved_faq_cards"])))
 
     def run(q):

@@ -1,0 +1,15 @@
+{"candidate_id": "C-d1c0199dfd7c245f", "decision": "accept", "card_id": "CARD-0006", "questions": ["合同变更类别要在什么状态才能编辑？", "启用状态能编辑合同变更类别吗？", "合同变更类别什么时候可以修改？"]}
+{"candidate_id": "C-64cc83a87c51187f", "decision": "accept", "card_id": "CARD-0006", "questions": ["合同变更类别在什么状态可以删除？", "启用的合同变更类别能删除吗？"]}
+{"candidate_id": "C-7cd9367ad8a4c385", "decision": "accept", "card_id": "CARD-0007", "questions": ["启用签章后，制单时能选哪些签署方式？", "开启签章后可以线下签署吗？"]}
+{"candidate_id": "C-b6ab977c1e0f16f3", "decision": "accept", "card_id": "CARD-0007", "questions": ["关闭签章后还需要签署吗？", "不启用签章会怎样？"]}
+{"candidate_id": "C-9dcf684b63794182", "decision": "accept", "card_id": "CARD-0007", "questions": ["开启自动定稿后，审批通过要手动点定稿吗？", "开启自动定稿后审批通过还要手动定稿吗？"]}
+{"candidate_id": "C-7ee211815df6fe54", "decision": "accept", "card_id": "CARD-0007", "questions": ["合同自动定稿关闭了，审批后怎么办？", "自动定稿设为否时怎么定稿？"]}
+{"candidate_id": "C-fbe44f3f0497b21f", "decision": "accept", "card_id": "CARD-0007", "questions": ["允许起草无文件合同后，可以选哪几种模式？", "无文件合同起草开关开启后可以不传文件吗？"]}
+{"candidate_id": "C-901214aef7c7fed3", "decision": "accept", "card_id": "CARD-0007", "questions": ["无文件合同起草开关关闭后可以不传文件吗？", "关闭起草无文件合同后还能不传文件吗？"]}
+{"candidate_id": "C-171bb04beecbf319", "decision": "accept", "card_id": "CARD-0009", "questions": ["明确型正文附件可以上传几个文件？", "明确型正文附件每行最多传几份？"]}
+{"candidate_id": "C-cbd08f2de423bbb0", "decision": "accept", "card_id": "CARD-0009", "questions": ["合同文件配置已经被起草引用，可以删吗？", "被合同起草引用的文件配置能删除吗？", "合同文件配置被合同起草引用后还能删除吗？"]}
+{"candidate_id": "C-9eb7feb0cb2c616a", "decision": "accept", "card_id": "CARD-0010", "questions": ["一个合同类型能配置几条水印方案？", "一个合同类型可以有多个水印方案吗？"]}
+{"candidate_id": "C-c793e8288670b753", "decision": "accept", "card_id": "CARD-0014", "questions": ["同一合同类型能设多个合同提交审查方案吗？", "一个合同类型可以配置几个合同提交审查方案？"]}
+{"candidate_id": "C-bef098329ab979a0", "decision": "accept", "card_id": "CARD-0016", "questions": ["合同敏感词库什么时候可以编辑？", "合同敏感词库要在什么状态才能编辑？"]}
+{"candidate_id": "C-c20eef524c2b041d", "decision": "accept", "card_id": "CARD-0016", "questions": ["启用状态能删除合同敏感词吗？", "合同敏感词库什么时候可以删除？"]}
+{"candidate_id": "C-607e0df6b3a72316", "decision": "disclose", "route": "file", "others": ["C-fabbf3a75c158036"]}

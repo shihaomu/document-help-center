@@ -5,6 +5,8 @@ import json
 import re
 import unicodedata
 
+from .rule_mining import publish, question_key, scan
+
 
 def rows(path):
     with path.open(encoding="utf-8") as f:
@@ -38,7 +40,7 @@ def read_chunks(root):
 
 def _switch(q, label):
     # Match only the switch's own clause. "没走" is an observation, not a setting.
-    off = r"关闭|关掉|没有开启|未开启|没开启|未启用|没启用|禁用|不开启|不启用|取消勾选|未勾选"
+    off = r"关闭|关掉|(?:没有|未|没|不)(?:开启|启用|打开|勾选)|禁用|取消勾选"
     on = r"开启|启用|打开|勾选"
     values = set()
     for c in re.split(r"[,，。；;、]|(?:但是|同时|并且)", q):
@@ -138,6 +140,22 @@ class AtomicRules:
         self.evidence = indexed(rows(root/"graph/evidence_map.jsonl"),"evidence_id")
         self.conflicts = indexed(rows(root/"graph/conflicts.jsonl"),"conflict_id")
         entities = indexed(rows(root/"graph/nodes.jsonl"),"entity_id")
+        # Rebuild approved rules from the current corpus, never the review page cache.
+        reviews = corpus(root, "rule_reviews.jsonl")
+        snapshot = scan(self.chunks, self.evidence, existing=self.rules.values(),
+                        conflicts=self.conflicts.values()) if reviews else {"items": []}
+        self.mined = publish(snapshot, reviews, self.cards)
+        self.attachment_alert = next((group for group in self.mined["alerts"]
+            if group[0]["field"] == "正文附件" and group[0]["conditions"] == {"category": "其他型"}), None)
+        self.attachment_topic = next((r["topic"] for r in self.mined["rules"]
+            if r["field"] == "正文附件" and r["conditions"] == {"category": "明确型"}), None)
+        # A missing or changed excerpt must not restore an older FAQ limit.
+        self.check_attachments = any(d["decision"] == "disclose" and d.get("route") == "file"
+                                     for d in reviews)
+        if self.check_attachments:
+            self.rules = {k:r for k,r in self.rules.items()
+                          if not (r["review_status"] == "card_only" and r["topic"] in ("file", "limit"))}
+        self.rules = indexed([*self.rules.values(), *self.mined["rules"]], "rule_id")
         self.allowed = defaultdict(dict)
         for rule in self.rules.values():
             card = self.cards[rule['card_id']]
@@ -175,13 +193,88 @@ class AtomicRules:
         faq = [c for c in unresolved if c['card_type']=='官方FAQ卡']
         return dict(cards=len(self.cards),rules=len(self.rules),
                     source_linked=sum(r["review_status"]=="source_linked" for r in self.rules.values()),
+                    published_from_extraction=len(self.mined["rules"]),
+                    disclosed_conflicts=len(self.mined["alerts"]), stale_reviews=self.mined["stale"],
                     usable_chunks=sum(c['retrieval_usable'] for c in self.chunks.values()),
                     unresolved_regular_cards=len(unresolved)-len(faq),unresolved_faq_cards=len(faq),
                     unresolved_faq_references=len({e for c in faq for e in c['evidence_ids'] if not self._resolved(e)}),
                     broken_mappings=sum(not self._resolved(e) for e in self.evidence))
 
+    def _attachment_decision(self, facts, version, strict):
+        if set(facts) - {"file_type"} or ("file_type" in facts and facts["file_type"] not in ("explicit","other")):
+            raise ValueError("非法正文附件类型")
+        category = facts.get("file_type")
+        if version:
+            return self.unknown("原文未明确覆盖所问版本，请核对对应版本的附件规则。")
+        if category == "explicit":
+            if not self.attachment_topic:
+                return self.unknown("明确型正文附件的原文已变更，请重新核验。")
+            decision = self.evaluate(self.attachment_topic, {"category":"明确型"}, strict=strict)
+            decision.update(topic="file", facts=facts)
+            return decision
+        if not self.attachment_alert:
+            return self.unknown("其他型正文附件的数量依据待重新核验，请勿沿用旧上限。")
+        lines, citations, evidence, rule_ids = [], [], [], []
+        if not category and self.attachment_topic:
+            explicit = self._attachment_decision({"file_type":"explicit"}, None, strict)
+            lines.append(explicit["answer"])
+            citations.extend(explicit["citations"])
+            evidence.extend(explicit["evidence"])
+            rule_ids.extend(explicit["rule_ids"])
+        lines.append("其他型正文附件的两处数量说明不一致。")
+        for item in self.attachment_alert:
+            meta = self.evidence[item["evidence_id"]]
+            quote = item["quote"]
+            brief = re.search(r"不限制[^，,。！；;\n]{1,32}?(?:数量|个数)(?:[（(]最多\d+个[）)])?", quote)
+            excerpt = brief[0] if brief else quote.strip()
+            lines.append("“" + excerpt + "”[" + item["chunk_id"] + "]")
+            citations.append(item["chunk_id"])
+            evidence.append(dict(evidence_id=item["evidence_id"], quote=item["quote"],
+                                 title=meta["title"], location=meta.get("location")))
+        lines.append("请核对当前版本的上传校验和限制范围，暂不能给出统一上限。")
+        return dict(status="conflict", topic="file", facts=facts, answer="\n".join(lines),
+                    citations=list(dict.fromkeys(citations)), evidence=evidence, rule_ids=rule_ids)
+
+    def _reviewed_route(self, q):
+        route = self.mined["queries"].get(question_key(q))
+        if route:
+            return [route]
+        if re.search("授权|权限|按钮|入口|哪里|在哪|怎么配置|如何配置|设置(?!为)|故障|失败|报错|费用|多少钱|接口|劳动合同|工资|日志|记录|如何开启|怎么开启|怎么关闭|如何关闭|办理流程|怎么操作|用印申请|回传确认", q):
+            return []
+        matches = []
+        for rule in self.mined["rules"]:
+            field, topic = rule["field"], rule["topic"]
+            if field not in q or rule.get("version"):
+                continue
+            if rule["kind"] == "state" and re.search("能|允许|可以|可否|什么状态|状态下", q):
+                action = rule["conditions"]["action"]
+                verb = {"编辑":"编辑|修改", "删除":"删除|删掉|删吗"}.get(action, re.escape(action))
+                if re.search(verb, q):
+                    matches.append((topic, rule["conditions"]))
+            if (field == "合同文件配置" and rule["kind"] == "condition"
+                    and rule["conditions"].get("when") == "当前合同文件配置已经被合同起草引用"
+                    and re.search("被(?:合同)?起草引用", q) and "删" in q
+                    and not re.search("未|没有|没被|尚未|不再|取消引用|解除引用|如果不|不被|不是|并非", q)):
+                matches.append((topic, rule["conditions"]))
+        # Only interpret a free-form switch question when both sides were approved.
+        for topic, rules in self.groups.items():
+            if not topic.startswith("switch/") or len(rules) != 2:
+                continue
+            field = rules[0]["field"]
+            if field not in q or self.allowed[topic].get("enabled") != {True, False}:
+                continue
+            label = re.escape(field)
+            enabled = _switch(q, label)
+            if enabled is not None or re.search(rf"是否(?:开启|启用|允许)?{label}|{label}是否|{label}.*(?:开启|关闭).*还是", q):
+                matches.append((topic, {} if enabled is None else {"enabled":enabled}))
+        return matches if len(matches) == 1 else []
+
     def evaluate(self,topic,facts,version=None,strict=False):
         """Structured API. All specified conditions are ANDed. Omitted facts are unknown."""
+        if topic == "limit" and self.check_attachments:
+            return self.unknown("现有原文无法确认是否支持自定义正文附件数量上限。")
+        if topic == "file" and self.check_attachments:
+            return self._attachment_decision(facts, version, strict)
         if topic not in self.groups:
             raise ValueError(f"未知主题 {topic}")
         for k,v in facts.items():
@@ -247,10 +340,17 @@ class AtomicRules:
 
     def answer(self,question,strict=False):
         q=re.sub(r"\s+","",unicodedata.normalize('NFKC',question)).lower()
-        routes=_route(q)
-        if not routes or any(topic not in self.groups for topic,_ in routes):
+        version_pattern = r'v?3[_-]?r6|r6|v\d+(?:\.\d+)*|(?<!\d)\d+\.\d+(?=版|合并|个人签|企业签)'
+        versions = set(re.findall(version_pattern, q))
+        routes = _route(q)
+        if routes and routes[0][0] == "file" and self.check_attachments:
+            if len(routes) > 1:
+                return self.evaluate("limit", {}, strict=strict)
+        elif not routes:
+            routes = self._reviewed_route(re.sub(version_pattern, "", q).removeprefix("版"))
+        if not routes or any(topic not in self.groups and not (topic == "file" and self.check_attachments)
+                             for topic, _ in routes):
             return None
-        versions=set(re.findall(r'v?3[_-]?r6|r6|v\d+(?:\.\d+)*|(?<!\d)\d+\.\d+(?=版|合并|个人签|企业签)',q))
         versions={'R6' if v.endswith('r6') else {'5.0':'5','6':'6.0'}.get(v.lstrip('v'),v.lstrip('v')) for v in versions}
         if len(versions)>1 and not (versions=={'5','R6'} and routes[0][0]=='merge'):
             return self.unknown("请分别查询各版本，当前不能确认跨版本结论。")

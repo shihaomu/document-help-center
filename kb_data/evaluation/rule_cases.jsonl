@@ -41,3 +41,22 @@
 {"q": "合同变更生效后如何回写原合同？", "fallback": true}
 {"q": "合同变更终止失败是不是由于权限问题？", "fallback": true}
 {"q": "V7.0 个人签能否转签？", "status": "unverified"}
+{"q": "合同变更类别要在什么状态才能编辑？", "ids": ["AUTO-d1c0199dfd7c245f"], "status": "matched"}
+{"q": "合同变更类别在什么状态可以删除？", "ids": ["AUTO-64cc83a87c51187f"], "status": "matched"}
+{"q": "启用签章后，制单时能选哪些签署方式？", "ids": ["AUTO-7cd9367ad8a4c385"], "status": "matched"}
+{"q": "关闭签章后还需要签署吗？", "ids": ["AUTO-b6ab977c1e0f16f3"], "status": "matched"}
+{"q": "开启自动定稿后，审批通过要手动点定稿吗？", "ids": ["AUTO-9dcf684b63794182"], "status": "matched"}
+{"q": "合同自动定稿关闭了，审批后怎么办？", "ids": ["AUTO-7ee211815df6fe54"], "status": "matched"}
+{"q": "允许起草无文件合同后，可以选哪几种模式？", "ids": ["AUTO-fbe44f3f0497b21f"], "status": "matched"}
+{"q": "无文件合同起草开关关闭后可以不传文件吗？", "ids": ["AUTO-901214aef7c7fed3"], "status": "matched"}
+{"q": "明确型正文附件可以上传几个文件？", "ids": ["AUTO-171bb04beecbf319"], "status": "matched"}
+{"q": "合同文件配置已经被起草引用，可以删吗？", "ids": ["AUTO-cbd08f2de423bbb0"], "status": "blocked"}
+{"q": "一个合同类型能配置几条水印方案？", "ids": ["AUTO-9eb7feb0cb2c616a"], "status": "matched"}
+{"q": "同一合同类型能设多个合同提交审查方案吗？", "ids": ["AUTO-c793e8288670b753"], "status": "matched"}
+{"q": "合同敏感词库什么时候可以编辑？", "ids": ["AUTO-bef098329ab979a0"], "status": "matched"}
+{"q": "启用状态能删除合同敏感词吗？", "ids": ["AUTO-c20eef524c2b041d"], "status": "matched"}
+{"q": "是否开启自动定稿？", "status": "conditional", "contains": "手动点击"}
+{"q": "V7 开启自动定稿后还要手点吗？", "status": "unverified"}
+{"q": "其他型正文附件一行最多几个？", "contains": "不限制", "status": "conflict"}
+{"q": "自动定稿按钮在哪里配置？", "fallback": true}
+{"q": "自动定稿关闭了，审批完成后还用手动点吗？", "contains": "手动点击", "exclude": ["AUTO-9dcf684b63794182"]}

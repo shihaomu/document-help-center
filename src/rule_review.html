@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>数智合同 · 规则复核</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f8;color:#192e42;font:15px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+header{background:#102b3e;color:#fff;padding:32px 0 27px}main,.wrap{width:min(1070px,92%);margin:auto}
+.kicker{color:#87e0c8;font-size:13px;letter-spacing:2px;font-weight:600}
+h1{margin:5px 0 3px;font-size:30px;letter-spacing:1px}header p{margin:0;color:#c8d9e5}
+form{position:sticky;top:0;background:#f4f6f8;padding:18px 0 12px;z-index:2}
+.row,nav,.top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.row{justify-content:space-between;margin-bottom:12px}
+input,button{font:inherit;color:inherit;border:1px solid #d4dfe7;border-radius:7px;background:white;padding:7px 11px}
+input{width:min(100%,560px)}button{cursor:pointer;font-size:14px}button[aria-pressed=true]{background:#11675d;color:white;border-color:#11675d}button:hover{border-color:#11675d}
+output,.foot,summary,code{color:#54697b;font-size:13px}.warn:not(:empty){background:#fff1db;color:#903813;padding:12px;margin-top:14px}
+article,aside{border:1px solid #dfe6ed;border-radius:10px;background:white;padding:18px 22px;margin:0 0 12px;overflow-wrap:anywhere}
+.top{font-size:13px;color:#536d7e}.top span{color:#2b5472;padding:2px 8px;background:#edf3fa;font-weight:600;border-radius:5px}
+code{margin-left:auto}h2{font-size:17px;line-height:1.55;margin:11px 0 5px;font-weight:600}
+[data-state=conflict] .top span{color:#a03d13;background:#fff0e6}[data-state=published] .top span{color:#11675d;background:#dff7ef}
+.hint{color:#476478;font-size:14px}.hint:empty{display:none}details{margin-top:12px}summary{cursor:pointer}
+blockquote{margin:12px 0;background:#f5f8fa;border-left:3px solid #a5c5d2;padding:11px 16px;white-space:pre-wrap}
+aside{margin-top:14px;background:#e8eff3;font-size:14px}aside details{margin:0}aside summary{font-size:14px;font-weight:600}
+#empty{padding:40px 0;text-align:center}footer{color:#5c7282;padding:20px 0 50px;font-size:13px}
+@media(max-width:720px){form{position:relative}article{padding:14px}code{margin-left:0}h1{font-size:25px}button{padding:6px 8px}}
+</style>
+<header><div class="wrap"><div class="kicker">数智合同　/　本机知识库</div><h1>业务规则复核</h1><p>@SUMMARY@</p></div></header>
+<main>
+<div class="warn">@STALE@</div>
+<aside><details><summary>怎样复核和发布规则？</summary>
+先展开原文，核对适用场景、条件和例外。已核对摘句仅表示来源和文字可定位，业务结论仍须确认。冲突项只展示差异。
+<p>请在项目目录执行 <strong>python3 rule_pipeline.py approve 候选编号 --card-id 卡片编号 --question "业务问法"</strong>。可重复指定 --question 绑定多种问法。用 reject 候选编号驳回，或用 revoke 候选编号撤销本机决定。</p>
+操作后刷新此页并重启问答程序。页面仅在本机显示扫描快照，包含资料原文，请按来源权限使用。</details></aside>
+<form><div class="row"><input type="search" aria-label="搜索规则" placeholder="查找业务词、问法、原文、证据或候选编号"><output aria-live="polite">显示 @TOTAL@ 条</output></div>
+<nav aria-label="按状态筛选"><button data-filter="all" aria-pressed="true">全部 <b>@TOTAL@</b></button>@FILTERS@</nav></form>
+<div id="empty" hidden>没有符合条件的规则，请尝试其他关键词或切换状态。</div>
+<section>@ARTICLES@</section>
+<footer>本机快照 · 字符位置从 0 开始，含起点、不含终点。资料更新后请重新扫描。</footer>
+</main>
+<script>
+const input=document.querySelector('input'),buttons=Array.from(document.querySelectorAll('button'));
+const articles=Array.from(document.querySelectorAll('article')).map(el=>[el,el.textContent.toLowerCase()]);
+let state='all';
+function filter(){
+  const term=input.value.trim().toLowerCase();
+  let count=0;
+  for(const [el,text] of articles){
+    el.hidden=(state!=='all'&&el.dataset.state!==state)||!text.includes(term);
+    if(!el.hidden) count++;
+  }
+  document.querySelector('output').textContent='显示 '+count+' / '+articles.length+' 条';
+  document.getElementById('empty').hidden=count!==0;
+}
+document.querySelector('form').onsubmit=e=>e.preventDefault();
+input.oninput=filter;
+for(const btn of buttons) btn.onclick=e=>{
+  e.preventDefault(); state=btn.dataset.filter;
+  for(const b of buttons) b.setAttribute('aria-pressed',b===btn?'true':'false');
+  filter(); window.scrollTo(0,0);
+};
+filter();
+</script>
+</html>

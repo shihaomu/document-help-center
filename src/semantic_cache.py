@@ -11,11 +11,13 @@ def compute_kb_fingerprint(kb_dir: str) -> str:
     rel_files = [
         "corpus/knowledge_cards.jsonl",
         "corpus/atomic_rules.jsonl",
+        "corpus/rule_reviews.jsonl",
         "graph/evidence_map.jsonl",
         "ontology/entity_synonyms.json",
         "ontology/conflict_topics.json",
         "local/knowledge_cards.jsonl",
         "local/atomic_rules.jsonl",
+        "local/rule_reviews.jsonl",
         "local/chunk_overrides.jsonl",
         "graph/nodes.jsonl",
         "graph/edges.jsonl",
